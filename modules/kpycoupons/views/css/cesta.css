@@ -19,6 +19,7 @@
 .kpc-vale__icono{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:26px;height:26px;border-radius:999px;background:#fff;font-size:13px;font-weight:800}
 .cart-voucher__list .kpc-vale--cupon{background:#F3EDFF;color:#5A3F8C}
 .cart-voucher__list .kpc-vale--segunda{background:#EAF6EC;color:#1E6B3A}
+.cart-voucher__list .kpc-vale--vip{background:#EAF6EC;color:#1E6B3A}
 /* El regalo con la compra: violeta, con el icono de regalo de la línea. */
 .cart-voucher__list .kpc-vale--regalo{background:#EFE9FF;color:#4E2BB3}
 /* El Special Price de las unidades de la tarjeta de siempre en una línea con regalo (un vale de verdad). */

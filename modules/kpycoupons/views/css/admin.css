@@ -39,7 +39,13 @@
 .kpc-form:has(input[name="elegir"]:checked) .kpc-elige-como,
 .kpc-form:has(input[name="elegir"][value="marca"]:checked) [data-kpc-elegir]:not([data-kpc-elegir~="marca"]),
 .kpc-form:has(input[name="elegir"][value="lista"]:checked) [data-kpc-elegir]:not([data-kpc-elegir~="lista"]),
-.kpc-form:has(input[name="incluir_packs"]:not(:checked)) [data-kpc-si-packs]{display:none!important}
+.kpc-form:has(input[name="incluir_packs"]:not(:checked)) [data-kpc-si-packs],
+.kpc-form:has(input[name="tipo"][value="cupon"]:checked):has(input[name="para"][value="grupo"]:checked) [data-kpc-no-vip],
+.kpc-form:not(:has(input[name="tipo"][value="cupon"]:checked)) [data-kpc-si-vip],
+.kpc-form:not(:has(input[name="para"][value="grupo"]:checked)) [data-kpc-si-vip]{display:none!important}
+.kpc-vip{max-width:640px;margin:6px 0 4px 26px}
+.kpc-vip select{max-width:360px}
+.kpc-vip .kpc-ayuda{margin:8px 0 0}
 .kpc-elige,.kpc-elige-como{margin:0;padding:10px 12px;border-radius:8px;background:#F6F8F9;color:#44505C;font-size:13px}
 .kpc-tipos--dos{grid-template-columns:repeat(2,minmax(0,1fr))}
 .kpc-tipo__icono--como{background:#EEF1F3;color:#25303B}

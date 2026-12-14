@@ -17,6 +17,9 @@ llama a ninguno**: lo que otros necesitan saber les llega por hooks propios con 
 Advance en la misma cesta, cada uno descontando lo suyo), el cupón «para todos» baja el precio grande
 de la ficha como el de canal, y la campaña (Black Friday) viste también la ficha con solo Special
 Price, los chips de las tarjetas y las filas de la cesta (ver «Cupón y 2ª unidad, en la ficha y en la cesta»).
+**Desde la 3.3.0 (11/12/2026)** un cupón puede ser el **precio VIP de una marca** (solo para un grupo de
+clientes, ya puesto y privado), llevar **usos por cliente** y ser **solo para la primera compra de la marca**,
+y ningún cupón del módulo provoca un «Error de pago» (ver «Precio VIP de marca y primera compra»).
 
 ## Los cuatro tipos
 
@@ -546,6 +549,65 @@ amarilla toma los colores de campaña. Lo que no se puede arreglar desde aquí e
   (`KpcElegibles::seVe`, `tests/elegibles.php`, `tests/flags.php`); por HTTP, `scratchpad/canal-ver.php`
   (26/10, revisado por un panel de cuatro lecturas y arreglado por la tarde).
 
+## Precio VIP de marca y primera compra (3.3.0, 11/12/2026)
+
+Encargo de kompy-promociones para Natural Greatness, hecho para repetirse marca a marca: el BIENVENIDO de
+una marca es para la primera compra, una vez; desde la segunda, el cliente tiene su precio VIP (−5 %), ya
+puesto con la sesión iniciada. Nunca los dos en la misma cesta. Decisiones y detalle:
+`docs/plan-vip-y-primera-compra.md` del proyecto.
+
+**En el panel**, paso 4 de un cupón:
+
+- **¿Para quién es?** «Para cualquier cliente» (como siempre) o «Precio VIP: solo para un grupo de clientes»
+  (`grupo`, el id del grupo de PrestaShop). Un VIP se guarda siempre privado: «En ningún sitio», «No llega
+  puesto», sin Google, sin cupo y respetando el Special Price (`data-kpc-no-vip`: esas opciones ni se
+  enseñan). La regla de carrito lleva la restricción de grupo del core.
+- **Límites por cliente:** «Usos por cliente» (`usos_cliente`, 0 = sin límite: la regla sigue con 100) y
+  «Solo para la primera compra de la marca» (`primera_compra`). El reparto escribe los usos en
+  `quantity_per_user` (hasta la 3.2.0 se pisaba con 100 en cada guardado).
+
+**Quién puede usar qué** (`KpcCliente`): grupo (cuenta con la sesión iniciada; un invitado nunca);
+primera compra (la marca son los fabricantes de los artículos del reparto; ya compró quien tiene un pedido
+con alguno, por id de cliente **o por email**, también sin cuenta; los pedidos en «Error de pago» o
+cancelados no cuentan, ni los de la misma cesta partida); usos (pedidos con el cupón por email, también de
+invitado y los vales `KPYCP`).
+
+**Ningún error de pago:**
+
+- Esas condiciones van **dentro de la validación de PrestaShop**: el módulo contesta `actionValidateCartRule`
+  para sus reglas, así que la cesta, el código escrito a mano y el pago deciden lo mismo. Tecleado por quien
+  no puede, sale el motivo («… es solo para la primera compra de Natural Greatness, y ya la has comprado
+  antes.»).
+- Antes de poner un cupón y en cada repaso de la cesta, `CartRule::checkValidity`: lo que no vale sale y no
+  vuelve a entrar (se acabó el «lo quita, lo pone»).
+- El pago repasa la cesta en cada carga (el core no revalida entre la cesta y el pago). Al iniciar sesión o
+  escribir el email de invitado, lo que ya no vale sale **antes de pagar**, con aviso arriba y en el resumen.
+- Mientras el core crea el pedido (`actionValidateOrderBefore` → `actionValidateOrder`), las reglas de Kompy
+  que ya estaban en **esa** cesta se dan por buenas (`KpcCarrito::pagando($idCesta)`): el banco ya cobró ese
+  total, y quitarlas ahí solo acaba en «Error de pago» o en un pedido sin crear. La marca es por cesta: si un
+  pedido se corta a medias, las demás cestas del proceso siguen repasándose.
+
+**El VIP en la tienda:**
+
+- Ya puesto en cuanto hay algo suyo en la cesta, sin papelera, sin depender del canal. La línea lleva el
+  nombre de la promoción, que es el de la regla y el del pedido («Cliente VIP Natural Greatness -5 %»: el core
+  no guarda «−» en el nombre de una regla).
+- Gana: no compite en el reparto (se queda con todos sus artículos sin quitárselos a nadie); con el VIP
+  dentro no entra ningún cupón que comparta artículos con él (el BIENVENIDO de antes de iniciar sesión se
+  cambia por el VIP, con aviso); en la ficha va primero. Con cupones de otras marcas, sí.
+- Privado: no va a Merchant (`KpcMerchant`), ni a la landing (`kpypromolanding` lo salta: sin `auto_web` ni
+  `en_ficha`), ni a listados ni a Doofinder. En la ficha, solo para los del grupo: «Tu precio VIP −5 %», ya
+  aplicado, sin botón; «VIP −5 %» en la foto y en el chip del formato; la línea del precio por kilo dice «con
+  tu precio VIP».
+- **El módulo no mete a nadie en el grupo.** Lo hace otro proceso (Julián): el alta al comprar la marca, la
+  carga de los que ya compraron y la etiqueta de Connectif.
+
+**Códigos repetidos:** `CartRule::getIdByCode` devuelve la primera regla con ese código (por id, esté activa
+o no). Una regla suelta con el mismo código que una promoción tapa al teclearlo. El módulo ya no deja reglas
+duplicadas (`sincronizarRegla` limpia la copia en memoria de la promoción tras cambiar su regla:
+`Cache::clean('objectmodel_KpcCupon_{id}_*')`; sin eso, un segundo reparto en el mismo proceso hacía otra
+regla), pero las que se creen a mano con un código de promoción siguen tapándola.
+
 ## El reparto: calculado una vez y guardado
 
 `KpcReparto` decide qué artículo le toca a cada promoción y lo guarda en `kpy_coupon_item`: al
@@ -796,7 +858,11 @@ null; lo usa `kpysupply`) y `actionKpyCouponsPromociones` (`id_shop` → por id 
 (viva|programada|terminada|agotada|apagada), `cajon` (''|liquidacion|outlet), `regalo_clase`
 (kilos|regalo), `auto_web`, `en_ficha`, `cupo`, `cupo_lista`, `cupo_agotado`, `id_manufacturer` (el
 del ámbito de marca, 0 si no), `tamanos` y `packs` (tal como se escribieron), `ambitos` [{tipo, id, valor,
-unidades, agotado}]. Una clave nueva se
+unidades, agotado}] y, desde la 3.3.0, `grupo` (int: el grupo de clientes de un precio VIP; 0 = para
+cualquiera; quien enseñe promociones al público debe saltar las que lo tengan), `usos_cliente` (int, 0 = sin
+límite) y `primera_compra` (bool). En `actionKpyCouponsResumen`, el vale de un precio VIP lleva `tipo` `vip`
+(no `cupon`), y los avisos al cliente («no se suma a tu precio VIP», «es solo para la primera compra»)
+van en `lineas` con `clase` `tope`. Una clave nueva se
 añade sin quitar las que hay; quitar una sube `version`.
 
 **Hooks del core que contesta y lo que deja**: `actionProductFlagsModifier` (detrás de
@@ -842,7 +908,8 @@ solo **lee** `kpy_special_price` (ver «Las etiquetas de los listados»).
 - `kpy_coupon`: la promoción: tipo, modo del Special Price, %, fechas, casillas, **tamaños**
   (`tamanos`, uno por línea) y **niveles de pack** (`packs`: «1» sueltos, «2» packs de 2, «2+»
   cualquier pack; vacío = todos), la lista tal como se pegó, regla de carrito y el resumen del
-  reparto (`formatos`, `aviso`).
+  reparto (`formatos`, `aviso`). Desde la 3.3.0, `grupo` (el grupo de clientes de un precio VIP; 0 =
+  para cualquiera), `usos_cliente` (0 = sin límite) y `primera_compra`.
 - `kpy_coupon_scope`: filtros (`marca`, `categoria` —gama si cuelga de una marca elegida—,
   `caracteristica`), lista (`producto`,
   `combinacion`, con su `valor` si lo lleva) y fuera (`excluir_producto`, `excluir_combinacion`).
@@ -902,8 +969,30 @@ apagan las demás promociones mientras duran (y las vuelven a encender, pase lo 
 `cupo-pruebas.php` (el cupo, 96 comprobaciones), `regalo-pruebas.php` (el regalo, 113),
 `mezcla-pruebas.php` (tres promociones en el mismo producto, 31), `ficha-pruebas.php` (la ficha por
 HTTP, 61) y `cupones-pruebas.php` (3.2.0: varios cupones a la vez y la campaña en ficha y cesta, 63,
-con `--pedido` un pedido con dos cupones). Los que miran textos apagan la campaña de la landing
+con `--pedido` un pedido con dos cupones) y `vip-pruebas.php` (3.3.0: el precio VIP de marca, los usos por
+cliente y la primera compra; hace siempre sus pedidos y crea su grupo y sus clientes de prueba, y los
+borra). Los que miran textos apagan la campaña de la landing
 mientras duran (la renombra todo) y la dejan como estaba.
+
+3.3.0, probado el 11/12/2026 en pruebas con `vip-pruebas.php` (los 9 casos del encargo, con Natural
+Greatness, un grupo VIP de prueba, clientes `…@kompy.test` y pedidos de verdad por transferencia creados
+como los crea la notificación del banco: `validateOrder` por consola, sin cookie ni sesión; lo borra todo
+al terminar): el VIP ya puesto al iniciar sesión, en la ficha y en la cesta, sin papelera; el BIENVENIDO
+que se cambia por el VIP al iniciar sesión en el pago, con aviso; quien ya compró la marca (con cuenta, o
+de invitado con el mismo email) sin BIENVENIDO, con el aviso antes de pagar; el código tecleado sin sesión
+o fuera del grupo, con su motivo; el cupón de un uso ya gastado, que no sale, y el pago sin sesión (como la
+notificación del banco) sin ningún pedido en «Error de pago»; el VIP junto a un cupón de otra marca; sin
+VIP en Natural Woodland, Farm Nature ni sobre un Special Price; el VIP fuera de los ficheros de Merchant;
+los usos por cliente intactos tras guardar otra promoción o «Actualizar ahora»; y una sola regla por código
+tras todos los repartos. Con
+`--capturas` lo deja montado (escribe los datos en una línea `CAPTURAS {…}`) hasta que exista
+`/tmp/kpc-capturas-fin` en el contenedor, para verlo en el navegador: `bin/herramientas/cdp-vip.mjs`
+del proyecto (Chrome por CDP, PC e iPhone: ficha, cesta y pago, con capturas). Regresión con la 3.2.0
+puesta y con la 3.3.0, en las mismas pruebas: ficha 64 y acuerdos 102 en verde; cupones 46 bien y 14
+fallos, regalo 107 y 8, **los mismos con las dos versiones** (datos de pruebas: la capa de campaña Black
+Friday ya no está activa, el saco de Boske 12 kg ya no tiene Special Price); cupo, 82 bien y se para
+donde se paraba con la 3.2.0 (`olvidar()` sin argumento en la prueba); mezcla, sin artículos desde el
+1/11. Las 9 pruebas puras, en verde. No se pudo probar el cobro con tarjeta de verdad (la pasarela).
 
 3.2.0, probado el 1/11/2026 en pruebas (`cupones-pruebas.php`, 63 comprobaciones, pedido #866304 con
 dos vales): cuatro cupones en cuatro marcas (dos «para todos», uno que pone el cliente, uno con cupo)
@@ -1088,6 +1177,13 @@ los precios vueltos a los de siempre):
      tablas ni hooks nuevos); solo repasa las filas de los hooks propios. Va con `kpypromolanding`
      1.5.2 (el hook de campaña con `pct`; con la 1.5.1 todo funciona igual salvo el nombre de campaña
      de un Special Price cargado por SQL en la ficha). Se puede ejecutar más de una vez.
+   - `upgrade-3.3.0.php` (11/12/2026, precio VIP de marca y primera compra): las columnas `grupo`,
+     `usos_cliente` y `primera_compra` de `kpy_coupon`; los usos por cliente puestos a mano en una regla
+     (1–99) pasan a `usos_cliente` para que no se pierdan; registra `actionValidateCartRule`. Sin tablas
+     nuevas. Se puede ejecutar más de una vez. **Después, vaciar la caché** (Parámetros avanzados →
+     Rendimiento): las plantillas compiladas de Smarty solo se rehacen si el fichero es más nuevo que la
+     copia compilada, y al copiar la carpeta pueden quedarse las de la 3.2.0 (la ficha enseñaría el VIP
+     con el botón «Quitar»).
 3. Comprobar los hooks (`Kpycoupons::HOOKS`): `actionCartSave`,
    `displayShoppingCartAfterDetailedTotals`, `actionFrontControllerSetMedia`,
    `actionFrontControllerInitAfter`, `actionProductFlagsModifier` (**después** de `kpygifts`,
@@ -1098,8 +1194,8 @@ los precios vueltos a los de siempre):
    `actionPresentCart`, `actionCartUpdateQuantityBefore`, `actionValidateOrderBefore`,
    `displayProductPriceBlock`, `displayProductAttributeFlags` (detrás de `kpygifts`),
    `actionPresentProduct` (detrás de `kpyspecialprices`), `actionFrontControllerSetVariables`,
-   `displayCartModalFooter`, `actionKpyCouponsProductosConPromo`, `actionKpyCouponsAlcance` y
-   `actionKpyCouponsPromociones`. La pantalla Kompy · Promociones avisa si el orden no es ese
+   `displayCartModalFooter`, `actionKpyCouponsProductosConPromo`, `actionKpyCouponsAlcance`,
+   `actionKpyCouponsPromociones` y, desde la 3.3.0, `actionValidateCartRule`. La pantalla Kompy · Promociones avisa si el orden no es ese
    (`posicionesMal`).
 4. Comprobar Catálogo → **Kompy · Promociones**, y vaciar la caché.
 

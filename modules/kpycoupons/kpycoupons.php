@@ -89,6 +89,8 @@ class Kpycoupons extends Module
         // 3.0.0: la ficha en los huecos del tema, la ventana «Añadido» y los hooks de consulta propios.
         'displayProductPriceBlock', 'displayProductAttributeFlags', 'actionPresentProduct', 'actionFrontControllerSetVariables',
         'displayCartModalFooter', 'actionKpyCouponsProductosConPromo', 'actionKpyCouponsAlcance', 'actionKpyCouponsPromociones',
+        // 3.3.0: lo que el cliente puede usar, dentro de la misma comprobación que hace PrestaShop (cesta, código y pago).
+        'actionValidateCartRule',
     ];
 
     /**
@@ -113,7 +115,7 @@ class Kpycoupons extends Module
     {
         $this->name = 'kpycoupons';
         $this->tab = 'pricing_promotion';
-        $this->version = '3.2.0';
+        $this->version = '3.3.0';
         $this->author = 'Kompy';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -242,6 +244,9 @@ class Kpycoupons extends Module
                 ver_canal VARCHAR(64) NOT NULL DEFAULT '',
                 en_ficha TINYINT(1) NOT NULL DEFAULT 1,
                 excluir_especial TINYINT(1) NOT NULL DEFAULT 1,
+                grupo INT UNSIGNED NOT NULL DEFAULT 0,
+                usos_cliente INT UNSIGNED NOT NULL DEFAULT 0,
+                primera_compra TINYINT(1) NOT NULL DEFAULT 0,
                 incluir_packs TINYINT(1) NOT NULL DEFAULT 1,
                 tamanos TEXT NULL,
                 packs VARCHAR(64) NOT NULL DEFAULT '',
@@ -625,15 +630,25 @@ class Kpycoupons extends Module
     }
 
     /**
-     * Justo antes de crear el pedido: la cesta se repasa una vez más, con las reservas del cupo al
-     * día. Si el cliente dejó la cesta abierta más de una hora y otros se llevaron las últimas
-     * unidades, el pedido se hace con los precios de ahora, no con los de cuando la vio. Aquí no
-     * entra ningún cupón nuevo (3.2.0): la petición puede ser la de la pasarela, sin la cookie del
-     * cliente, y lo que él quitó no puede volver a bajar el total por debajo de lo pagado.
+     * Justo antes de crear el pedido.
+     *
+     * 3.3.0: desde aquí hasta `actionValidateOrder`, lo que el cliente pagó se respeta. PrestaShop vuelve a
+     * comprobar cada regla de la cesta después de cobrar (`PaymentModule::validateOrder`); si una de Kompy
+     * hubiera dejado de valer entre que el cliente vio el total y llegó la notificación del banco (la
+     * promoción acabó a las 23:59, gastó el cupón en otra pestaña…), PrestaShop la quitaría: «Error de
+     * pago» o, con un cliente identificado y un código, una redirección que en una notificación de servidor
+     * a servidor deja el pedido sin crear. Mientras dura, el repaso no quita ni pone nada y
+     * `hookActionValidateCartRule` da por buenas las reglas de Kompy que ya están en la cesta. Lo que no
+     * vale se quita antes, en la cesta y en cada carga del pago, que es cuando quitarlo no descuadra nada.
+     *
+     * Con cupo, la cesta se repasa una vez más, con las reservas del cupo al día (3.2.0). Si el cliente
+     * dejó la cesta abierta más de una hora y otros se llevaron las últimas unidades, el pedido se hace
+     * con los precios de ahora, no con los de cuando la vio.
      */
     public function hookActionValidateOrderBefore(array $params): void
     {
         $cart = $params['cart'] ?? null;
+        KpcCarrito::pagando($cart instanceof Cart ? (int) $cart->id : 0);
         if (!$cart instanceof Cart || !$cart->id || !KpcCupo::hayCupos((int) $this->context->shop->id)) {
             return;
         }
@@ -656,6 +671,9 @@ class Kpycoupons extends Module
      */
     public function hookActionValidateOrder(array $params): void
     {
+        // 3.3.0: el pedido ya está creado; lo que se lea del cliente a partir de aquí cuenta con él.
+        KpcCarrito::pagando(0);
+        KpcCliente::olvidarCache();
         $order = $params['order'] ?? null;
         if (!$order instanceof Order || !$order->id) {
             return;
@@ -869,6 +887,134 @@ class Kpycoupons extends Module
             $entradas ? fn (array $cupon): bool => $this->entraSolo($cupon) : null,
             fn (string $codigo): bool => $this->adoptar($codigo)
         );
+        $this->avisarEnElPago($cart);
+    }
+
+    /**
+     * 3.3.0: en el pago, lo que el repaso acaba de quitar porque el cliente no lo puede usar (inicia sesión
+     * o escribe su email y resulta que ya compró la marca, ya usó el cupón, o tiene su precio VIP), arriba,
+     * con los avisos de PrestaShop. El resumen de la cesta lo dice también (`avisosDeCliente`).
+     */
+    private function avisarEnElPago(Cart $cart): void
+    {
+        $controlador = $this->context->controller;
+        if (!$controlador instanceof FrontController || ($controlador->php_self ?? '') !== 'order') {
+            return;
+        }
+        foreach (KpcCarrito::quitadosPorCliente((int) $cart->id) as $id => $q) {
+            $cupon = ['id_kpy_coupon' => (int) $id, 'codigo' => $q['codigo']];
+            $texto = $q['motivo'] === 'tienda' ? $this->t('Hemos quitado el cupón %codigo%: %motivo%', ['%codigo%' => $q['codigo'], '%motivo%' => $q['texto']])
+                : $this->textoMotivo($q['motivo'], $cupon);
+            if ($texto !== '' && !in_array($texto, $controlador->warning, true)) {
+                $controlador->warning[] = $texto;
+            }
+        }
+    }
+
+    /**
+     * 3.3.0: lo que se le dice al cliente cuando un cupón no es para él (el aviso del pago, la línea del
+     * resumen de la cesta y el error de PrestaShop al escribir el código). Vacío si no hay nada que decir.
+     */
+    public function textoMotivo(string $motivo, array $cupon): string
+    {
+        $codigo = (string) ($cupon['codigo'] ?? '');
+        $marca = $this->nombreDeLaMarca((int) ($cupon['id_kpy_coupon'] ?? 0));
+        switch ($motivo) {
+            case KpcCliente::PRIMERA:
+                return $marca !== ''
+                    ? $this->t('El cupón %codigo% es solo para la primera compra de %marca%, y ya la has comprado antes.', ['%codigo%' => $codigo, '%marca%' => $marca])
+                    : $this->t('El cupón %codigo% es solo para la primera compra, y ya has comprado antes.', ['%codigo%' => $codigo]);
+            case KpcCliente::USOS:
+                return $this->t('Ya has usado el cupón %codigo% todas las veces que se puede.', ['%codigo%' => $codigo]);
+            case KpcCliente::GRUPO:
+                return $marca !== ''
+                    ? $this->t('Este precio es solo para los clientes VIP de %marca%, con la sesión iniciada.', ['%marca%' => $marca])
+                    : $this->t('Este precio es solo para clientes VIP, con la sesión iniciada.');
+            case 'vip':
+                return $marca !== ''
+                    ? $this->t('El cupón %codigo% no se suma a tu precio VIP de %marca%.', ['%codigo%' => $codigo, '%marca%' => $marca])
+                    : $this->t('El cupón %codigo% no se suma a tu precio VIP.', ['%codigo%' => $codigo]);
+        }
+
+        return '';
+    }
+
+    /**
+     * 3.3.0: para el resumen de la cesta, los cupones que este cliente tendría en los artículos de su cesta
+     * (los lleva puestos, o le entrarían solos: llegó desde Google con el BIENVENIDO) y no puede usar: ya
+     * compró la marca, ya lo usó, o no se suma a su precio VIP. Sin cliente en la cesta, nada: aún no se
+     * sabe quién es.
+     *
+     * @return string[]
+     */
+    public function avisosDeCliente(Cart $cart): array
+    {
+        $idCliente = (int) $cart->id_customer;
+        if ($idCliente <= 0 || $this->esRobot()) {
+            return [];
+        }
+        $idTienda = (int) $this->context->shop->id;
+        $suyos = KpcReparto::deClaves($idTienda, KpcReparto::clavesDe($cart->getProducts()));
+        if ($suyos === []) {
+            return [];
+        }
+        $puestos = array_map('mb_strtoupper', $this->puestos());
+        $vips = [];
+        $candidatos = [];
+        foreach (KpcCupon::enVigor($idTienda) as $c) {
+            $id = (int) $c['id_kpy_coupon'];
+            if (($c['tipo'] ?? 'cupon') !== 'cupon' || empty($suyos[$id])) {
+                continue;
+            }
+            if (KpcElegibles::esVip($c)) {
+                if (KpcCliente::motivo($c, $idCliente, (int) $cart->id) === '') {
+                    $vips[] = $id;
+                }
+                continue;
+            }
+            if (in_array(mb_strtoupper((string) $c['codigo']), $puestos, true) || $this->entraSolo($c)) {
+                $candidatos[$id] = $c;
+            }
+        }
+        $salida = [];
+        foreach ($candidatos as $id => $c) {
+            // Con su precio VIP en estos artículos, eso es lo que se le dice (como en el repaso de la cesta).
+            $motivo = '';
+            foreach ($vips as $idVip) {
+                if (in_array($id, KpcReparto::comparten($idVip), true)) {
+                    $motivo = 'vip';
+                    break;
+                }
+            }
+            if ($motivo === '') {
+                $motivo = KpcCliente::motivo($c, $idCliente, (int) $cart->id);
+            }
+            if ($motivo !== '') {
+                $salida[] = $this->textoMotivo($motivo, $c);
+            }
+        }
+
+        return array_values(array_unique(array_filter($salida)));
+    }
+
+    /** 3.3.0: «Natural Greatness» (o «Lenda y Dingo»): la marca de una promoción, para los avisos. */
+    private function nombreDeLaMarca(int $idPromo): string
+    {
+        static $cache = [];
+        if (!isset($cache[$idPromo])) {
+            $nombres = [];
+            foreach (array_slice(KpcCliente::marcas($idPromo), 0, 3) as $idMarca) {
+                $nombre = trim((string) Manufacturer::getNameById((int) $idMarca));
+                if ($nombre !== '') {
+                    $nombres[] = $nombre;
+                }
+            }
+            $cache[$idPromo] = count($nombres) > 1
+                ? implode(', ', array_slice($nombres, 0, -1)) . ' ' . $this->t('y') . ' ' . end($nombres)
+                : (string) ($nombres[0] ?? '');
+        }
+
+        return $cache[$idPromo];
     }
 
     /**
@@ -950,6 +1096,15 @@ class Kpycoupons extends Module
             if ($escrito !== null && ($escrito['tipo'] ?? 'cupon') === 'cupon') {
                 $this->guardar((string) $escrito['codigo']);
             }
+        }
+        // 3.3.0: el pago. PrestaShop no vuelve a validar las reglas de la cesta entre la cesta y el pago
+        // (`OrderController` solo llama a `autoAddToCart`): el módulo repasa la cesta en cada carga del pago,
+        // para que lo que se enseña y se cobra sea lo que vale (el cupón usado en otra pestaña, la promoción
+        // que acaba de terminar). Cuando el cliente inicia sesión o escribe su email, lo hace el
+        // `actionCartSave` que dispara PrestaShop.
+        if (isset($controlador->php_self) && $controlador->php_self === 'order' && !KpcCarrito::estaPagando()
+            && $this->context->cart instanceof Cart && $this->context->cart->id && !$this->esRobot()) {
+            $this->sincronizarCesta($this->context->cart);
         }
     }
 
@@ -1436,12 +1591,124 @@ class Kpycoupons extends Module
      */
     public function entraSolo(array $cupon): bool
     {
+        // 3.3.0: el precio VIP de marca, para los clientes de su grupo con la sesión iniciada, siempre (no se
+        // quita: no lleva papelera). Nunca para un robot.
+        if (KpcElegibles::esVip($cupon)) {
+            return !$this->esRobot() && $this->puedeUsar($cupon);
+        }
         if ($this->estaQuitado((string) ($cupon['codigo'] ?? ''))) {
             return false;
         }
         $canal = KpcElegibles::canal($_GET) ?: self::canalRecordado();
 
         return KpcElegibles::aplicadoDeEntrada($cupon, $canal);
+    }
+
+    /**
+     * 3.3.0: ¿puede usar este cupón quien está en la tienda? El precio VIP, si es de su grupo y tiene la
+     * sesión iniciada; el de primera compra, si no compró la marca; y si le quedan usos. Sin sesión ni email,
+     * sí (aún no se sabe quién es). Lo mismo que dirá PrestaShop por `hookActionValidateCartRule`.
+     */
+    public function puedeUsar(array $cupon): bool
+    {
+        return $this->motivoDeLaVisita($cupon) === '';
+    }
+
+    /** 3.3.0: por qué no puede usar este cupón quien está en la tienda (vacío = sí puede; ver `KpcCliente`). */
+    public function motivoDeLaVisita(array $cupon): string
+    {
+        $cart = $this->context->cart;
+        $idCliente = $this->context->customer && $this->context->customer->isLogged(true) ? (int) $this->context->customer->id : 0;
+        if ($idCliente <= 0 && $cart instanceof Cart) {
+            $idCliente = (int) $cart->id_customer;
+        }
+
+        return KpcCliente::motivo($cupon, $idCliente, $cart instanceof Cart ? (int) $cart->id : 0);
+    }
+
+    /**
+     * 3.3.0: los grupos del cliente con la sesión iniciada (con cuenta, no invitado), para enseñarle su
+     * precio VIP. Vacío sin sesión o para un robot.
+     *
+     * @return int[]
+     */
+    public static function gruposDeLaVisita(): array
+    {
+        static $grupos = null;
+        if ($grupos !== null) {
+            return $grupos;
+        }
+        $cliente = Context::getContext()->customer ?? null;
+        if (!$cliente || !$cliente->isLogged() || KpcFicha::esRobot((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''))) {
+            return $grupos = [];
+        }
+
+        return $grupos = KpcCliente::grupos((int) $cliente->id);
+    }
+
+    /**
+     * 3.3.0: PrestaShop pregunta si una regla vale: en la cesta (`autoRemoveFromCart`), al escribir un
+     * código, al repasar la cesta este módulo (`KpcCarrito::noVale`) y al crear el pedido. Para las de
+     * Kompy, el módulo añade lo del cliente: el precio VIP es de su grupo y con cuenta; el de primera compra,
+     * que no compró la marca (por email también); los usos, por email también. Así la tienda y el módulo
+     * dicen siempre lo mismo. Las demás reglas, como diga PrestaShop.
+     *
+     * Mientras se crea el pedido (`KpcCarrito::estaPagando`), las reglas de Kompy que ya están en la cesta
+     * valen: el cliente ya pagó con ellas (ver `hookActionValidateOrderBefore`).
+     */
+    public function hookActionValidateCartRule(array $params): void
+    {
+        $regla = $params['cart_rule'] ?? null;
+        $cart = $params['cart'] ?? null;
+        if (!$regla instanceof CartRule || !$cart instanceof Cart || !$regla->id) {
+            return;
+        }
+        try {
+            $codigo = (string) $regla->code;
+            $cupon = $this->cuponDeRegla($regla, (int) $cart->id, (int) ($cart->id_shop ?: $this->context->shop->id));
+            $esVale = in_array(explode('-', $codigo)[0] ?? '', KpcVale::PREFIJOS, true);
+            if (KpcCarrito::estaPagando((int) $cart->id) && !empty($params['alreadyInCart']) && ($cupon !== null || $esVale)) {
+                $params['isValidatedByModules'] = true;
+
+                return;
+            }
+            if ($cupon === null) {
+                return;
+            }
+            $motivo = KpcCliente::motivo($cupon, (int) $cart->id_customer, (int) $cart->id);
+            if ($motivo !== '') {
+                $params['isValidatedByModules'] = false;
+                $params['isValidatedByModulesError'] = $this->textoMotivo($motivo, $cupon) ?: $this->t('Este cupón no es válido.');
+            }
+        } catch (Throwable $e) {
+            PrestaShopLogger::addLog('kpycoupons, al validar la regla ' . (int) $regla->id . ': ' . $e->getMessage(), 2, null, 'Cart', (int) $cart->id, true);
+        }
+    }
+
+    /**
+     * 3.3.0: la promoción de una regla de carrito: la regla de un cupón o un vale de cupón con cupo de esta
+     * cesta (`KPYCP-…`). Null si no es de un cupón de Kompy.
+     */
+    private function cuponDeRegla(CartRule $regla, int $idCart, int $idTienda): ?array
+    {
+        static $cache = [];
+        $clave = (int) $regla->id . '|' . $idCart;
+        if (!array_key_exists($clave, $cache)) {
+            $p = _DB_PREFIX_;
+            $fila = Db::getInstance()->getRow(
+                "SELECT * FROM {$p}kpy_coupon WHERE tipo = 'cupon' AND id_cart_rule = " . (int) $regla->id . ' AND id_shop = ' . $idTienda,
+                false
+            );
+            if (!$fila && KpcCupoCesta::esReglaCupon((string) $regla->code, $idCart)) {
+                $fila = Db::getInstance()->getRow(
+                    "SELECT * FROM {$p}kpy_coupon WHERE tipo = 'cupon' AND id_kpy_coupon = " . KpcCupoCesta::promoDeRegla((string) $regla->code),
+                    false
+                );
+            }
+            $cache[$clave] = $fila ?: null;
+        }
+
+        return $cache[$clave];
     }
 
     /** Pantalla del módulo: la de Catálogo → Kompy · Promociones. */

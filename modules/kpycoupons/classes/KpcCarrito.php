@@ -33,10 +33,45 @@ class KpcCarrito
     /** @var bool evita la pescadilla: meter la regla (o el regalo) vuelve a guardar la cesta */
     private static bool $dentro = false;
 
+    /**
+     * @var int 3.3.0: la cesta de la que PrestaShop está creando el pedido (de `actionValidateOrderBefore` a
+     *          `actionValidateOrder`; 0, ninguna). El cliente ya pagó lo que vio: ninguna regla de Kompy que esté
+     *          en esa cesta se quita ni deja de valer (ver `Kpycoupons::hookActionValidateCartRule`). Por cesta: si
+     *          el pedido se corta a medias (una excepción antes de `actionValidateOrder`), las demás cestas del
+     *          mismo proceso no se quedan sin repasar
+     */
+    private static int $pagando = 0;
+
+    /** @var array<int, array<int, array{codigo: string, motivo: string, texto: string}>> 3.3.0: lo que el repaso ha quitado de cada cesta por el cliente, y por qué */
+    private static array $quitados = [];
+
     /** ¿Se está repasando una cesta ahora mismo? (los guardados que provoca el repaso no son del cliente) */
     public static function ocupado(): bool
     {
         return self::$dentro;
+    }
+
+    /** 3.3.0: PrestaShop empieza a crear el pedido de esta cesta (su id) o termina (0). */
+    public static function pagando(int $idCesta): void
+    {
+        self::$pagando = max(0, $idCesta);
+    }
+
+    /** 3.3.0: ¿está PrestaShop creando el pedido de esta cesta? Sin cesta: ¿de alguna? */
+    public static function estaPagando(int $idCesta = 0): bool
+    {
+        return $idCesta > 0 ? self::$pagando === $idCesta : self::$pagando > 0;
+    }
+
+    /**
+     * 3.3.0: los cupones que el último repaso de esta cesta ha quitado (estaban puestos) porque el cliente no
+     * los puede usar: ya compró la marca, ya lo usó, o no se suma a su precio VIP.
+     *
+     * @return array<int, array{codigo: string, motivo: string, texto: string}> id de promoción => qué y por qué
+     */
+    public static function quitadosPorCliente(int $idCart): array
+    {
+        return self::$quitados[$idCart] ?? [];
     }
 
     /**
@@ -152,6 +187,7 @@ class KpcCarrito
      */
     private static function cupones(Cart $cart, array $codigos, int $idTienda, array $regaladas, ?callable $entraSolo, ?callable $adoptar): array
     {
+        self::$quitados[(int) $cart->id] = [];
         $nuestras = self::reglasDeKompy($idTienda);
         $puestas = array_map('intval', array_column($cart->getCartRules(), 'id_cart_rule'));
         $conCupo = KpcCupoCesta::reglasCupon($cart);
@@ -192,34 +228,88 @@ class KpcCarrito
                 $deseados[$id] = $enVigor[$id];
             }
         }
-        // 4. Los que entran solos, con algo suyo pagado en la cesta.
+        // 4. Los que entran solos, con algo suyo pagado en la cesta. Y el precio VIP de marca (3.3.0), que
+        //    entra solo y siempre para los clientes de su grupo con la sesión iniciada, aunque lo
+        //    hubieran quitado (no tiene papelera) y vengan de donde vengan.
+        $idCliente = (int) $cart->id_customer;
         if ($entraSolo !== null) {
             $enCesta = KpcReparto::deClaves($idTienda, self::clavesPagadas($cart, $regaladas));
             foreach ($enVigor as $id => $cupon) {
-                if (!isset($deseados[$id]) && !empty($enCesta[$id]) && $entraSolo($cupon)) {
+                if (isset($deseados[$id]) || empty($enCesta[$id])) {
+                    continue;
+                }
+                if (KpcElegibles::esVip($cupon) ? KpcCliente::motivo($cupon, $idCliente, (int) $cart->id) === '' : $entraSolo($cupon)) {
                     $deseados[$id] = $cupon;
                 }
             }
         }
 
+        // 5. (3.3.0) Lo que este cliente no puede usar, fuera: el precio VIP de otro grupo, el cupón de primera
+        //    compra de una marca que ya compró, el que ya usó las veces que se puede. Sin cliente en la cesta
+        //    no se sabe quién es: entra, y se vuelve a mirar en el pago cuando se sepa. Y con un precio VIP
+        //    dentro, ningún cupón que comparta artículos con él: el VIP gana siempre (el BIENVENIDO que
+        //    llevaba antes de iniciar sesión se cambia por el VIP). Mientras se crea el pedido, nada: el
+        //    cliente ya pagó lo que vio.
+        //    Primero los precios VIP (los que no son de este cliente, fuera); luego, lo que comparte artículos
+        //    con un VIP que sí es suyo sale con «no se suma a tu precio VIP» (lo que explica lo que ve en la
+        //    cesta, aunque además ya hubiera comprado la marca); y al final, lo demás que no puede usar.
+        $quitados = [];
+        if (!self::estaPagando((int) $cart->id)) {
+            $fueraPorCliente = static function (bool $vips) use (&$deseados, &$quitados, $idCliente, $cart): void {
+                foreach ($deseados as $id => $cupon) {
+                    if (KpcElegibles::esVip($cupon) !== $vips) {
+                        continue;
+                    }
+                    $motivo = KpcCliente::motivo($cupon, $idCliente, (int) $cart->id);
+                    if ($motivo !== '') {
+                        unset($deseados[$id]);
+                        $quitados[$id] = $motivo;
+                    }
+                }
+            };
+            $fueraPorCliente(true);
+            foreach ($deseados as $idVip => $vip) {
+                if (!KpcElegibles::esVip($vip)) {
+                    continue;
+                }
+                foreach (KpcReparto::comparten($idVip) as $id) {
+                    if (isset($deseados[$id]) && !KpcElegibles::esVip($deseados[$id])) {
+                        unset($deseados[$id]);
+                        $quitados[$id] = 'vip';
+                    }
+                }
+            }
+            $fueraPorCliente(false);
+        }
+
         // Fuera lo que no se quiere: las reglas de Kompy de la cesta que no son de un cupón deseado
         // (también las de cupones terminados o apagados) y los vales de cupo de otras promociones.
+        // Mientras se crea el pedido (3.3.0), ninguna regla de Kompy de la cesta sale: el banco ya ha
+        // cobrado con ellas, y quitarlas ahí solo puede acabar en «Error de pago» o en un pedido sin crear.
         $reglasDeseadas = [];
         foreach ($deseados as $cupon) {
             $reglasDeseadas[(int) $cupon['id_cart_rule']] = true;
         }
         foreach ($puestas as $idRegla) {
-            if (isset($nuestras[$idRegla]) && !isset($reglasDeseadas[$idRegla])) {
+            if (isset($nuestras[$idRegla]) && !isset($reglasDeseadas[$idRegla]) && !self::estaPagando((int) $cart->id)) {
                 $cart->removeCartRule($idRegla);
+                $id = $porRegla[$idRegla] ?? null;
+                if ($id !== null && isset($quitados[$id])) {
+                    self::$quitados[(int) $cart->id][$id] = ['codigo' => (string) $enVigor[$id]['codigo'], 'motivo' => $quitados[$id], 'texto' => ''];
+                }
             }
         }
         foreach ($conCupo as $idRegla => $idPromo) {
-            if (!isset($deseados[(int) $idPromo])) {
+            if (!isset($deseados[(int) $idPromo]) && !self::estaPagando((int) $cart->id)) {
                 KpcVale::quitar($cart, $idRegla);
             }
         }
 
-        // Cada uno de los deseados: puesto si descuenta algo, fuera si no.
+        // Cada uno de los deseados: puesto si descuenta algo y PrestaShop lo da por bueno, fuera si no.
+        // Hasta la 3.2.0 se ponía sin preguntar (`addCartRule` no valida): PrestaShop lo quitaba al
+        // repasar la cesta, este repaso lo volvía a poner, el cliente pagaba con él y, al crear el pedido,
+        // PrestaShop lo rechazaba después de cobrar. Ahora se pregunta con la misma comprobación que hace
+        // PrestaShop al pagar (`checkValidity`, que incluye lo del cliente: `hookActionValidateCartRule`).
         $salida = [];
         $suyos = null;
         foreach ($deseados as $id => $cupon) {
@@ -236,18 +326,45 @@ class KpcCarrito
             if (!Validate::isLoadedObject($regla)) {
                 continue;
             }
+            $yaPuesta = in_array($idRegla, $puestas, true);
             $valor = self::descuento($regla, $cart);
-            if ($valor > 0 && !in_array($idRegla, $puestas, true)) {
+            $error = $valor > 0 && !self::estaPagando((int) $cart->id) ? self::noVale($regla, $cart, $yaPuesta) : '';
+            // Mientras se crea el pedido no entra nada nuevo: el total ya está cobrado.
+            if ($valor > 0 && $error === '' && !$yaPuesta && !self::estaPagando((int) $cart->id)) {
                 $cart->addCartRule($idRegla);
-            } elseif ($valor <= 0 && in_array($idRegla, $puestas, true)) {
+            } elseif (($valor <= 0 || $error !== '') && $yaPuesta && !self::estaPagando((int) $cart->id)) {
                 $cart->removeCartRule($idRegla);
+                if ($error !== '') {
+                    self::$quitados[(int) $cart->id][$id] = ['codigo' => (string) $cupon['codigo'], 'motivo' => 'tienda', 'texto' => $error];
+                }
             }
-            if ($valor > 0) {
+            if ($valor > 0 && $error === '' && ($yaPuesta || !self::estaPagando((int) $cart->id))) {
                 $salida[$id] = $cupon;
             }
         }
 
         return $salida;
+    }
+
+    /**
+     * 3.3.0: ¿por qué no vale esta regla en esta cesta, según PrestaShop? Vacío = vale. La misma
+     * comprobación que hace al pagar (fechas, usos, grupo, compatibilidad y lo que dice este módulo por
+     * `actionValidateCartRule`), con la cesta que se repasa (que no tiene por qué ser la de la visita).
+     *
+     * @param bool $yaPuesta la regla ya está en la cesta (cuenta esta cesta como un uso, igual que al pagar)
+     */
+    public static function noVale(CartRule $regla, Cart $cart, bool $yaPuesta): string
+    {
+        $contexto = Context::getContext();
+        $antes = $contexto->cart;
+        $contexto->cart = $cart;
+        try {
+            $error = $regla->checkValidity($contexto, $yaPuesta, true, false);
+
+            return is_string($error) && $error !== '' ? $error : '';
+        } finally {
+            $contexto->cart = $antes;
+        }
     }
 
     /**

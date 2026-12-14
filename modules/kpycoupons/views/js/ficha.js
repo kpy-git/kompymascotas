@@ -201,6 +201,11 @@
       if (titulo) {
         titulo.textContent = antes;
       }
+      // 3.3.0: no es para este cliente (ya compró la marca, ya lo usó): se dice por qué.
+      var sub = boton.querySelector('.kpc-cupon__sub');
+      if (j && j.texto && sub) {
+        sub.textContent = j.texto;
+      }
     }).catch(function () {
       boton.classList.remove('is-cargando');
       if (titulo) {

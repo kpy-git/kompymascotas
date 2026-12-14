@@ -24,6 +24,16 @@ class KpycouponsAplicarModuleFrontController extends ModuleFrontController
             $this->responder(['ok' => false, 'motivo' => 'cupon_no_valido']);
         }
 
+        // 3.3.0: el precio VIP de marca no se pone ni se quita con el botón (lo pone la cesta a los de su
+        // grupo); y lo que este cliente no puede usar (ya compró la marca, ya lo usó) no se pone.
+        if (KpcElegibles::esVip($cupon)) {
+            $this->responder(['ok' => false, 'motivo' => 'vip']);
+        }
+        $motivo = $accion !== 'quitar' ? $modulo->motivoDeLaVisita($cupon) : '';
+        if ($motivo !== '') {
+            $this->responder(['ok' => false, 'motivo' => 'no_es_para_ti', 'texto' => $modulo->textoMotivo($motivo, $cupon)]);
+        }
+
         if ($accion === 'quitar') {
             // Se apunta cuál: así no vuelve a entrar solo (por canal o por la web) mientras navega.
             $modulo->olvidar((string) $cupon['codigo']);

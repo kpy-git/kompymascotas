@@ -77,6 +77,9 @@
 .kpc-ficha .kpc-cupon.is-aplicado .kpc-cupon__sub{color:#3f4d53}
 .kpc-ficha .kpc-cupon.is-aplicado .kpc-cupon__quitar{color:#4b5a61}
 .kpc-ficha .kpc-cupon.is-cargando{opacity:.6;cursor:progress}
+/* 3.3.0: el precio VIP de marca, ya aplicado y sin botón: no se pulsa. */
+.kpc-ficha .kpc-cupon.is-vip{cursor:default}
+.kpc-ficha .kpc-cupon.is-vip:hover{border-color:#7CC48F}
 .kpc-cupon__marca{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:24px;height:24px;border:2px solid var(--kpc-cup-borde);border-radius:6px;background:#fff;color:#fff}
 .kpc-cupon__marca svg{opacity:0}
 .kpc-ficha .kpc-cupon.is-aplicado .kpc-cupon__marca{border-color:var(--kpc-verde);background:var(--kpc-verde)}

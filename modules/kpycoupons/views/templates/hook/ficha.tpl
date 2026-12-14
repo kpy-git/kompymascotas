@@ -31,7 +31,16 @@
     </div>
   {/if}
   {if $kpc.cupon}
-    {if $kpc.cupon.entra}
+    {if $kpc.cupon.entra && $kpc.cupon.vip}
+      {* 3.3.0: el precio VIP de marca, ya aplicado para el cliente de su grupo: sin botón ni «Quitar». *}
+      <div class="kpc-cupon is-aplicado is-auto is-vip">
+        <span class="kpc-cupon__marca" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg></span>
+        <span class="kpc-cupon__texto">
+          <span class="kpc-cupon__titulo">{$kpc.cupon.titulo}</span>
+          <span class="kpc-cupon__sub">{$kpc.cupon.sub}</span>
+        </span>
+      </div>
+    {elseif $kpc.cupon.entra}
       <button type="button" class="kpc-cupon{if $kpc.cupon.aplicado} is-aplicado{/if}{if $kpc.cupon.auto} is-auto{/if}" data-kpc-cupon="{$kpc.cupon.codigo}" data-kpc-accion="{if $kpc.cupon.aplicado}quitar{else}poner{/if}" data-kpc-url="{$kpc.cupon.url}" data-kpc-aplicando="{$kpc.textos.aplicando}" aria-pressed="{if $kpc.cupon.aplicado}true{else}false{/if}">
         <span class="kpc-cupon__marca" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg></span>
         <span class="kpc-cupon__texto">

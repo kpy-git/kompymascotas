@@ -66,7 +66,8 @@ class KpcMerchant
             $id = (int) $c['id_kpy_coupon'];
             // Sin artículos no hay nada que anunciar; hay cupones que no van a Google; y un Special
             // Price nunca va como promoción (va en `precio-oferta.txt`: Google lo rechazaría).
-            if (($reparto[$id] ?? []) === [] || !(int) ($c['en_merchant'] ?? 1) || KpcElegibles::esPrecio($c)) {
+            // 3.3.0: el precio VIP de marca es privado: nunca a Google (aunque alguien marcara la casilla).
+            if (($reparto[$id] ?? []) === [] || !(int) ($c['en_merchant'] ?? 1) || KpcElegibles::esPrecio($c) || KpcElegibles::esVip($c)) {
                 continue;
             }
             // Un regalo, solo si le queda algún artículo sin Special Price (ver `anunciable()`).
@@ -143,7 +144,7 @@ class KpcMerchant
         $porArticulo = [];
         $reparto = KpcReparto::vigentes($idTienda);
         foreach (KpcCupon::enVigor($idTienda) as $c) {
-            if (!(int) ($c['en_merchant'] ?? 1) || KpcElegibles::esPrecio($c)) {
+            if (!(int) ($c['en_merchant'] ?? 1) || KpcElegibles::esPrecio($c) || KpcElegibles::esVip($c)) {
                 continue;
             }
             $idPromo = self::idPromo($c);
@@ -294,6 +295,10 @@ class KpcMerchant
             'SELECT * FROM ' . _DB_PREFIX_ . "kpy_coupon
              WHERE merchant_id = '' AND tipo IN ('cupon', 'segunda_unidad', 'regalo') AND id_shop = " . (int) $idTienda
         ) ?: [] as $c) {
+            // 3.3.0: un precio VIP de marca no va a Google: sin id (el feed de productos no le pone promoción).
+            if (KpcElegibles::esVip($c)) {
+                continue;
+            }
             $db->update('kpy_coupon', ['merchant_id' => pSQL(self::idPromo($c))], 'id_kpy_coupon = ' . (int) $c['id_kpy_coupon']);
         }
     }

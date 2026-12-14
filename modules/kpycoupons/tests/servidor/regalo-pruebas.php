@@ -543,8 +543,9 @@ Hook::exec('actionPaymentModuleProductVarTplAfter', ['product_var_tpl' => &$tpl,
 igual('el email dirá «(regalo)»', 'Boske 3 kg (regalo)', $tpl['name']);
 $e = fichaEstado(S12);
 igual('la ficha ofrece la opción con regalo en el 12 kg', 'regalo', $e['tipo']);
-$opcion = $e['regalo']['opciones'][1] ?? [];
-igual('«12 kg + 3 kg gratis», chip «Kilos gratis», €/kg con los 15 kg', ['12 kg + 3 kg gratis', 'Kilos gratis', true], [$opcion['nombre'] ?? null, $opcion['chip'] ?? null, strpos((string) ($opcion['kg_txt'] ?? ''), '€/kg') !== false]);
+// Desde la 3.0.0 la opción con regalo es la tarjeta «12 kg + 3 kg gratis» de la fila de formatos (no el bloque «Elige cómo lo quieres»).
+$tarjeta = $e['tarjeta'] ?? [];
+igual('«12 kg + 3 kg gratis», banda «Kilos gratis», €/kg con los 15 kg', ['12 kg + 3 kg gratis', 'Kilos gratis', true], [$tarjeta['nombre'] ?? null, $tarjeta['banda'] ?? null, strpos((string) ($tarjeta['kg'] ?? ''), '€/kg') !== false]);
 igual('y el 3 kg y el pack no la ofrecen', [null, null], [fichaEstado(S3)['regalo'], fichaEstado(SP2)['regalo']]);
 $enFicha = KpcRegalo::paraFicha(1, S, [S12, S3, SP2])['por'][S12] ?? [];
 igual('etiqueta «+ 3 kg gratis», tarjeta «3 kg gratis», clase kilos, formato y peso del regalo', ['+ 3 kg gratis', '3 kg gratis', 'kilos', 'Saco de 3 Kg', 3.0], [$enFicha['etiqueta'] ?? null, $enFicha['corto'] ?? null, $enFicha['clase'] ?? null, $enFicha['formato'] ?? null, (float) ($enFicha['peso'] ?? 0)]);

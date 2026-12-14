@@ -141,14 +141,17 @@ class KpcReparto
         //    más descuenta; el regalo, al no descuentar en el precio, cede ante las otras dos y entre
         //    regalos manda el más antiguo). El Special Price no entra aquí: es del catálogo y en un
         //    regalo convive con él (son las dos tarjetas de la ficha).
+        //    El precio VIP de marca (3.3.0) no entra en este juego: es una capa aparte, solo para los
+        //    clientes de su grupo. Se queda con todos sus artículos y nadie los suelta por él; en la cesta,
+        //    con el VIP dentro, no entra un cupón que comparta artículos con él (`KpcCarrito::cupones`).
         $choques = [];
         $parejas = [];
         foreach ($cupones as $i => $c) {
             $id = (int) $c['id_kpy_coupon'];
             $suyos = $alcance[$id] ?? [];
-            for ($j = 0; $j < $i && $suyos !== []; ++$j) {
+            for ($j = 0; $j < $i && $suyos !== [] && !KpcElegibles::esVip($c); ++$j) {
                 $otra = $cupones[$j];
-                if (!self::enMarcha($otra, $inicio[$id])) {
+                if (KpcElegibles::esVip($otra) || !self::enMarcha($otra, $inicio[$id])) {
                     continue;
                 }
                 $comunes = array_intersect_key($suyos, $alcance[(int) $otra['id_kpy_coupon']] ?? []);
@@ -342,6 +345,27 @@ class KpcReparto
         }
 
         return $salida;
+    }
+
+    /**
+     * 3.3.0: las promociones que comparten algún artículo con esta (en el reparto). Con un precio VIP de
+     * marca en la cesta, un cupón que comparte artículos con él no entra: el VIP gana siempre.
+     *
+     * @return int[] id de promoción
+     */
+    public static function comparten(int $idPromo): array
+    {
+        static $cache = [];
+        if (!isset($cache[$idPromo])) {
+            $p = _DB_PREFIX_;
+            $cache[$idPromo] = array_map('intval', array_column(Db::getInstance(_PS_USE_SQL_SLAVE_)->executeS(
+                "SELECT DISTINCT b.id_kpy_coupon FROM {$p}kpy_coupon_item a
+                 INNER JOIN {$p}kpy_coupon_item b ON b.clave = a.clave AND b.id_kpy_coupon <> a.id_kpy_coupon
+                 WHERE a.id_kpy_coupon = " . (int) $idPromo
+            ) ?: [], 'id_kpy_coupon'));
+        }
+
+        return $cache[$idPromo];
     }
 
     /**

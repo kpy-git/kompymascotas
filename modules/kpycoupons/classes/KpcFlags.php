@@ -440,6 +440,11 @@ class KpcFlags
             return self::etiqueta('kpc-segunda', self::t($modulo, '2ª ud. −%pct% %', ['%pct%' => $pct]), $kpc);
         }
 
+        // 3.3.0: el precio VIP de marca (solo lo ve el cliente de su grupo, en su ficha): «VIP −5 %».
+        if (!empty($promo['vip'])) {
+            return self::etiqueta('kpc-cupon', self::t($modulo, 'VIP −%pct% %', ['%pct%' => $pct]), $kpc);
+        }
+
         return self::etiqueta('kpc-cupon', self::t($modulo, $corta ? 'Cupón −%pct% %' : 'Código −%pct% %', ['%pct%' => $pct]), $kpc);
     }
 
@@ -865,13 +870,16 @@ class KpcFlags
         // portada y el feed de Doofinder, nunca: un bloque cacheado por Smarty, como el de la portada, se
         // pintaría para todos con lo que viera el primer visitante). Y quien ya lo lleva puesto, lo ve.
         $canal = Kpycoupons::canalDeLaVisita();
+        // 3.3.0: el precio VIP de marca, solo para los clientes de su grupo con la sesión iniciada, y solo en
+        // su ficha, como el cupón por canal.
+        $grupos = Kpycoupons::gruposDeLaVisita();
         $puestos = array_map('mb_strtoupper', Kpycoupons::cuponesPuestos());
         // `enVigor` las devuelve en orden de mando: la primera que toca un formato, manda.
         $cupones = [];
         $regalos = [];
         foreach (KpcCupon::enVigor($idTienda) as $c) {
             $porCanal = (string) ($c['ver_canal'] ?? '') !== '';
-            if (KpcElegibles::esPrecio($c) || (!KpcElegibles::seVe($c, $canal) && !($porCanal && in_array(mb_strtoupper((string) $c['codigo']), $puestos, true)))) {
+            if (KpcElegibles::esPrecio($c) || (!KpcElegibles::seVe($c, $canal, $grupos) && !($porCanal && in_array(mb_strtoupper((string) $c['codigo']), $puestos, true)))) {
                 // Un cupón que no se enseña (o solo a quien llega de un canal, y esta visita no) tampoco se
                 // anuncia; el Special Price lleva la suya.
                 continue;
@@ -891,8 +899,9 @@ class KpcFlags
                 'codigo' => (string) $c['codigo'],
                 'hasta' => $hasta !== '' && strpos($hasta, '0000') !== 0 ? $hasta : null,
                 'id' => $id,
-                // Solo en su ficha (`elegir()`): el cupón por canal no se anuncia en ningún listado.
-                'solo_ficha' => (string) ($c['ver_canal'] ?? '') !== '',
+                // Solo en su ficha (`elegir()`): el cupón por canal no se anuncia en ningún listado, ni el precio VIP.
+                'solo_ficha' => (string) ($c['ver_canal'] ?? '') !== '' || KpcElegibles::esVip($c),
+                'vip' => KpcElegibles::esVip($c),
             ];
             foreach ($reparto[$id] ?? [] as $clave => $idProducto) {
                 if ($promo['tipo'] === 'regalo') {
