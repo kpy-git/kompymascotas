@@ -30,7 +30,7 @@ TOTAL PAGADO: {total_paid}
 
 ¿Y ahora qué?
 
-Pues ahora preparamos tu pedido y en 24-48h lo enviamos. En cuanto salga, te avisamos con el número de seguimiento para que puedas rastrearlo como si fueras el CSI.
+Pues ahora preparemos tu pedido y en cuanto lo recoga la agencia de transporte te enviaremos el número de seguimiento para que puedas rastrearlo como si fueras el CSI.
 
 ¿Algún problema?
 

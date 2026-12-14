@@ -57,6 +57,9 @@
 !/modules/kpycustomerform/
 !/modules/kpycustomerform/**
 
+!/modules/kpycustomergroups/
+!/modules/kpycustomergroups/**
+
 !/modules/kpycustomerhistory/
 !/modules/kpycustomerhistory/**
 
