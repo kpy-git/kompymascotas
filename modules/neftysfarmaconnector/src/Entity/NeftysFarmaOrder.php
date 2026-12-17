@@ -38,10 +38,26 @@ class NeftysFarmaOrder
 
 	public function addProduct(NeftysProduct $product): void
 	{
-		$this->products[$product->getEan()] = isset($this->products[$product->getEan()])
-            ? $this->products[$product->getEan()] + $product->getQuantity()
-            : $product->getQuantity();
+        $productSanitized = $this->sanitizeProduct($product);
+
+		$this->products[$productSanitized->getEan()] = isset($this->$productSanitized[$productSanitized->getEan()])
+            ? $this->products[$productSanitized->getEan()] + $productSanitized->getQuantity()
+            : $productSanitized->getQuantity();
 	}
+
+    private function sanitizeProduct(NeftysProduct $product): NeftysProduct
+    {
+        if ($product->getSku() !== '7214-90684') {
+            return $product;
+        }
+
+        $sanitized = new NeftysProduct('7214-92895');
+        $sanitized
+            ->setEan('8437019628123')
+            ->setQuantity($product->getQuantity() * 5);
+
+        return $sanitized;
+    }
 
 	public function getProductsQuantityByEan(): array
 	{
