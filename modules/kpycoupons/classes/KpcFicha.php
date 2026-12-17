@@ -513,13 +513,14 @@ class KpcFicha
                 $conCupon = round($p * (1 - $pct / 100), 2);
                 $quedan = $promo['quedan_por'][$ipa] ?? $promo['quedan'] ?? null;
                 if ($entra) {
+                    $vip = !empty($promo['vip']);
                     if ($aplicado && !$especial) {
                         // El precio grande pasa al precio con cupón (puesto por el cliente o entrado solo:
                         // «para todos» o por canal; nunca para un robot).
                         $m['presentar'] = ['precio' => $conCupon, 'pvpr' => $pvpr, 'motivo' => 'cupon', 'kilos' => $kilos];
                         $m['estado'] = 'cupon';
                         if ($porUnidad($conCupon) !== '') {
-                            $m['kg'] = $t('kg_cupon', ['%ud%' => $porUnidad($conCupon)]);
+                            $m['kg'] = $t($vip ? 'kg_vip' : 'kg_cupon', ['%ud%' => $porUnidad($conCupon)]);
                         }
                     } elseif ($aplicado) {
                         // Sobre un Special Price (un cupón que no lo respeta): el precio grande sigue siendo
@@ -531,7 +532,7 @@ class KpcFicha
                     $sub = $aplicado
                         ? ($especial
                             ? $t('cupon_auto', ['%precio%' => $euros($conCupon)])
-                            : $t('cupon_ahorras', ['%ahorro%' => $euros(round($p - $conCupon, 2))]))
+                            : $t($vip ? 'vip_ahorras' : 'cupon_ahorras', ['%ahorro%' => $euros(round($p - $conCupon, 2))]))
                         : $t('cupon_pagas', ['%precio%' => $euros($conCupon)]);
                     if ($quedan !== null) {
                         $sub .= $t('cupon_quedan', ['%n%' => (string) (int) $quedan]);
@@ -542,15 +543,18 @@ class KpcFicha
                         'aplicado' => $aplicado,
                         'auto' => $autoWeb,
                         'entra' => true,
-                        'titulo' => $aplicado ? $t('cupon_aplicado', ['%pct%' => $pctTxt]) : $t('cupon_aplica', ['%pct%' => $pctTxt]),
+                        'titulo' => $vip ? $t('vip_titulo', ['%pct%' => $pctTxt])
+                            : ($aplicado ? $t('cupon_aplicado', ['%pct%' => $pctTxt]) : $t('cupon_aplica', ['%pct%' => $pctTxt])),
                         'sub' => $sub,
                         'precio_con' => $conCupon,
                         'url' => (string) ($promo['url'] ?? ''),
                         'para' => '',
+                        'vip' => $vip,
                     ];
                 } elseif ($para !== '') {
                     $m['cupon'] = ['codigo' => (string) ($promo['codigo'] ?? ''), 'pct_txt' => $pctTxt, 'aplicado' => $aplicado, 'auto' => $autoWeb, 'entra' => false,
-                        'titulo' => '', 'sub' => '', 'precio_con' => 0.0, 'url' => '', 'para' => $t('cupon_para', ['%pct%' => $pctTxt, '%formatos%' => $para])];
+                        'titulo' => '', 'sub' => '', 'precio_con' => 0.0, 'url' => '', 'vip' => !empty($promo['vip']),
+                        'para' => $t(!empty($promo['vip']) ? 'vip_para' : 'cupon_para', ['%pct%' => $pctTxt, '%formatos%' => $para])];
                 }
                 if ($m['cupon'] !== null) {
                     $m['tipo'] = 'cupon';
@@ -775,7 +779,7 @@ class KpcFicha
             $oscuro = self::esOscuro($bg);
             $vars[] = '--kpc-' . $prefijo . '-bg:' . $bg . ';--kpc-' . $prefijo . '-borde:' . $fg . ';--kpc-' . $prefijo . '-fg:' . $fg
                 . ';--kpc-' . $prefijo . '-sub:' . ($oscuro ? '#D5DBDE' : '#4b5a61');
-            if ($tipo === 'cupon' && $m['cupon'] !== null && $m['cupon']['entra']) {
+            if ($tipo === 'cupon' && $m['cupon'] !== null && $m['cupon']['entra'] && empty($m['cupon']['vip'])) {
                 $m['cupon']['titulo'] = $m['cupon']['aplicado'] ? $label . ' · aplicado' : 'Aplica tu ' . $label;
             }
             if ($tipo === 'segunda_unidad' && $m['segunda'] !== null && $m['segunda']['entra']) {
@@ -807,6 +811,9 @@ class KpcFicha
         'cupon_auto' => 'En la cesta lo pagas a %precio%',
         'cupon_para' => 'El cupón −%pct% % es para: %formatos%',
         'cupon_quedan' => ' · quedan %n% ud. con cupón',
+        'vip_titulo' => 'Tu precio VIP −%pct% %',
+        'vip_ahorras' => 'Ahorras %ahorro% · ya aplicado en tu cesta',
+        'vip_para' => 'Tu precio VIP −%pct% % es para: %formatos%',
         'quitar' => 'Quitar',
         'aplicando' => 'Aplicando…',
         'segunda_titulo' => '2ª unidad al −%pct% %',
@@ -836,6 +843,7 @@ class KpcFicha
         'sin_cupo' => 'Se han agotado las unidades en %promo%: a precio habitual',
         'kg_regalo' => '%kg% con los %kilos% kg',
         'kg_cupon' => '%ud% con el cupón',
+        'kg_vip' => '%ud% con tu precio VIP',
         'kg_habitual' => '%ud% a precio habitual',
         'modal_titulo' => 'Lo que acabas de añadir lleva:',
     ];
@@ -1088,8 +1096,31 @@ class KpcFicha
             // entró por el enlace `?kpc=`) se le sigue enseñando: la cesta lo descuenta y la ficha no puede
             // decir otra cosa (revisión del 26/10/2026).
             $puesto = !$this->robot && (string) ($cupon['ver_canal'] ?? '') !== '' && $this->modulo->estaPuesto((string) $cupon['codigo']);
-            if ($ipas === [] || (!$puesto && !KpcElegibles::seVe($cupon, $this->robot ? '' : Kpycoupons::canalDeLaVisita()))) {
+            if ($ipas === [] || (!$puesto && !KpcElegibles::seVe($cupon, $this->robot ? '' : Kpycoupons::canalDeLaVisita(), $this->robot ? [] : Kpycoupons::gruposDeLaVisita()))) {
                 continue;
+            }
+            // 3.3.0: lo que este cliente no puede usar no se le enseña (ni «aplicado» ni para aplicar): el
+            // cupón de primera compra de una marca que ya compró, el que ya usó. La cesta no lo aplicaría.
+            // Sin sesión no se sabe quién es: se enseña, y en el pago se mira.
+            if (!$this->robot && !$this->modulo->puedeUsar($cupon)) {
+                continue;
+            }
+            // 3.3.0: el precio VIP de marca, para los de su grupo: ya aplicado, sin botón de quitar y sin
+            // apuntarlo en la cookie (lo pone la cesta mientras el cliente esté en su grupo).
+            if (KpcElegibles::esVip($cupon)) {
+                return [
+                    'tipo' => 'cupon',
+                    'vip' => true,
+                    'id_kpy_coupon' => (int) $cupon['id_kpy_coupon'],
+                    'codigo' => (string) $cupon['codigo'],
+                    'pct' => (float) $cupon['porcentaje'],
+                    'ipas' => $ipas,
+                    'aplicado' => true,
+                    'auto_web' => true,
+                    'quedan' => null,
+                    'quedan_por' => [],
+                    'url' => '',
+                ];
             }
             $conCupo = KpcCupo::tieneCupo($cupon) && (int) ($cupon['cupo_ficha'] ?? 1);
             $quedan = $conCupo ? KpcCupo::quedanPara((int) $cupon['id_kpy_coupon'], $this->idCart) : null;

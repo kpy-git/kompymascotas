@@ -39,11 +39,11 @@ $ctx->cookie = new Cookie('kpycupones');
 $ctx->currentLocale = $kernel->getContainer()->get('prestashop.core.localization.locale.repository')->getLocale($ctx->language->getLocale());
 $modulo = Module::getInstanceByName('kpycoupons');
 
-// A: Boske salmón (12 kg, 3 kg); B: Specific CXD-M (12 kg, 4 kg); C: Advance Sensitive (12 kg); D: Frontline Tri-Act (10-20 kg); E: Boske Hypoallergenic (12 kg, con Special Price de prueba).
+// A: Boske salmón (12 kg, 3 kg); B: Specific CXD-M (12 kg, 4 kg); C: Advance Sensitive (12 kg); D: Specific FOD-HY gato (2 kg; Frontline, el de producción, está oculto en pruebas); E: Boske Hypoallergenic (12 kg, con Special Price de prueba).
 const A = 8299; const A12 = 92467; const A3 = 92468;
 const B = 649; const B12 = 90080; const B4 = 90078;
 const C = 176; const C12 = 230;
-const D = 3312; const D1 = 5178;
+const D = 3096; const D1 = 10597;
 const E = 9026; const E12 = 93679;
 const CLIENTE = 4; const DIRECCION = 69508;
 const CODIGOS = ['TEST-MC-A', 'TEST-MC-B', 'TEST-MC-C', 'TEST-MC-D', 'TEST-MC-SP'];
@@ -95,7 +95,7 @@ function http(array $v, string $ruta, ?array $post = null): array
     $ch = curl_init(BASE . $ruta);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 90,
-        CURLOPT_HTTPHEADER => ['Host: ' . HOST, 'Accept: text/html,*/*', 'Accept-Language: es-ES,es', 'X-Requested-With: XMLHttpRequest'],
+        CURLOPT_HTTPHEADER => ['Host: ' . HOST, 'Accept: text/html,*/*', 'Accept-Language: es-ES,es'],
         CURLOPT_USERAGENT => $v['ua'], CURLOPT_COOKIEJAR => $v['jar'], CURLOPT_COOKIEFILE => $v['jar'],
     ]);
     if ($post !== null) {
@@ -201,7 +201,7 @@ function anadir(array $v, string $tok, int $id, int $ipa, array $grupo, int $qty
 function masUno(array $v, string $tok, int $id, int $ipa): array
 {
     global $cestaRuta;
-    $r = http($v, $cestaRuta, ['ajax' => 1, 'action' => 'update', 'id_product' => $id, 'id_product_attribute' => $ipa, 'qty' => 1, 'op' => 'up', 'token' => $tok]);
+    $r = http($v, $cestaRuta, ['ajax' => 1, 'update' => 1, 'action' => 'update', 'id_product' => $id, 'id_product_attribute' => $ipa, 'qty' => 1, 'op' => 'up', 'token' => $tok]);
     return cestaDe($r['cuerpo']);
 }
 /** Lo que interesa de la cesta presentada que devuelve PrestaShop: vales (código => importe) y descuento total. */
@@ -215,11 +215,19 @@ function cestaDe(string $json): array
     foreach ((array) ($j['cart']['vouchers']['added'] ?? []) as $vale) {
         $codigo = (string) ($vale['code'] ?? '');
         $clave = strpos($codigo, 'KPY') === 0 ? substr($codigo, 0, 5) : $codigo;
-        $vales[$clave] = round((float) ($vale['reduction'] ?? 0), 2);
+        // El importe solo viene escrito («-6,40 €»).
+        $vales[$clave] = abs((float) str_replace(',', '.', (string) preg_replace('/[^\d,.-]/', '', (string) ($vale['reduction_formatted'] ?? '0'))));
     }
     ksort($vales);
     $descuento = (float) ($j['cart']['subtotals']['discounts']['amount'] ?? 0);
-    return ['ok' => empty($j['errors']) || $j['errors'] === [], 'vales' => $vales, 'descuento' => round($descuento, 2), 'n' => (int) ($j['cart']['products_count'] ?? 0), 'errores' => $j['errors'] ?? []];
+    // El token estático de la tienda, tal como lo lleva el enlace de la papelera de un vale.
+    $token = '';
+    foreach ((array) ($j['cart']['vouchers']['added'] ?? []) as $vale) {
+        if (preg_match('/[?&]token=([a-f0-9]+)/', (string) ($vale['delete_url'] ?? ''), $m)) {
+            $token = $m[1];
+        }
+    }
+    return ['ok' => empty($j['errors']) || $j['errors'] === [], 'vales' => $vales, 'descuento' => round($descuento, 2), 'n' => (int) ($j['cart']['products_count'] ?? 0), 'errores' => $j['errors'] ?? [], 'token' => $token];
 }
 /** La cesta de la página de la cesta: los vales que lista PrestaShop (por su nombre) y las píldoras de las filas. */
 function paginaCesta(array $v): array
@@ -227,10 +235,10 @@ function paginaCesta(array $v): array
     global $cestaRuta;
     $html = http($v, $cestaRuta)['cuerpo'];
     preg_match_all('/cart-voucher__name[^>]*>([^<]+)/', $html, $mm);
-    preg_match_all('/<div class="kpc-lr kpc-lr--([a-z]+)([^"]*)"([^>]*)>\s*<span class="kpc-lr__chip"([^>]*)>(.*?)<\/span>/s', $html, $pp, PREG_SET_ORDER);
+    preg_match_all('/<div class="kpc-lr kpc-lr--([a-z]+)([^"]*)"([^>]*)>\s*<span class="kpc-lr__chip"([^>]*)>(.*?)<\/span>\s*<span class="kpc-lr__texto"/s', $html, $pp, PREG_SET_ORDER);
     $pildoras = [];
     foreach ($pp as $p) {
-        $pildoras[] = ['tipo' => $p[1], 'campana' => strpos($p[2], 'kpc-lr--campana') !== false, 'estilo' => preg_match('/style="([^"]*)"/', $p[3], $s) ? $s[1] : '', 'chip' => trim(strip_tags($p[5]))];
+        $pildoras[] = ['tipo' => $p[1], 'campana' => strpos($p[2], 'kpc-lr--campana') !== false, 'estilo' => preg_match('/style="([^"]*)"/', $p[3], $s) ? $s[1] : '', 'chip' => trim(str_replace('★', '', strip_tags($p[5])))];
     }
     $datos = preg_match('/<script type="application\/json" data-kpc-datos>(.*?)<\/script>/s', $html, $d) ? json_decode(html_entity_decode($d[1]), true) : null;
     return ['vales' => array_map('trim', $mm[1]), 'pildoras' => $pildoras, 'datos' => $datos, 'html' => $html];
@@ -331,6 +339,23 @@ function limpiarPromos(): void
             $c->delete();
         }
     }
+    // Reglas que se quedaron con los códigos de prueba (copias de vueltas anteriores, hasta la 3.3.0): PrestaShop
+    // busca un código escrito por la primera regla que lo tiene y daría con una vieja («ha caducado»). Las
+    // sueltas se borran; las de un pedido de prueba se quedan, con otro código y apagadas.
+    $p = _DB_PREFIX_;
+    foreach (Db::getInstance()->executeS("SELECT cr.id_cart_rule, (SELECT COUNT(*) FROM {$p}order_cart_rule o WHERE o.id_cart_rule = cr.id_cart_rule) AS en_pedido FROM {$p}cart_rule cr WHERE cr.code IN ('" . implode("','", CODIGOS) . "')") ?: [] as $f) {
+        $r = new CartRule((int) $f['id_cart_rule']);
+        if (!Validate::isLoadedObject($r)) {
+            continue;
+        }
+        if ((int) $f['en_pedido'] > 0) {
+            $r->code = $r->code . '-P' . (int) $r->id;
+            $r->active = 0;
+            $r->update();
+        } else {
+            $r->delete();
+        }
+    }
 }
 function rehacer(): void
 {
@@ -403,8 +428,13 @@ rehacer();
 $cA = promo(['codigo' => 'TEST-MC-A', 'nombre' => 'Prueba cupón Boske', 'tipo' => 'cupon', 'porcentaje' => 10, 'auto_web' => 1], [['tipo' => 'combinacion', 'id' => A12], ['tipo' => 'combinacion', 'id' => A3]]);
 $cB = promo(['codigo' => 'TEST-MC-B', 'nombre' => 'Prueba cupón Specific', 'tipo' => 'cupon', 'porcentaje' => 15, 'auto_web' => 1], [['tipo' => 'combinacion', 'id' => B12], ['tipo' => 'combinacion', 'id' => B4]]);
 $cC = promo(['codigo' => 'TEST-MC-C', 'nombre' => 'Prueba cupón Advance', 'tipo' => 'cupon', 'porcentaje' => 12, 'auto_web' => 0], [['tipo' => 'combinacion', 'id' => C12]]);
-$cD = promo(['codigo' => 'TEST-MC-D', 'nombre' => 'Prueba cupón Frontline con cupo', 'tipo' => 'cupon', 'porcentaje' => 10, 'auto_web' => 1, 'cupo' => 2], [['tipo' => 'combinacion', 'id' => D1]]);
-igual('cuatro cupones de prueba, cada uno con su regla de carrito', [2, 2, 1, 1, true], [(int) $cA->formatos, (int) $cB->formatos, (int) $cC->formatos, (int) $cD->formatos, (int) $cA->id_cart_rule > 0 && (int) $cB->id_cart_rule > 0 && (int) $cC->id_cart_rule > 0 && (int) $cD->id_cart_rule > 0]);
+$cD = promo(['codigo' => 'TEST-MC-D', 'nombre' => 'Prueba cupón Specific gato con cupo', 'tipo' => 'cupon', 'porcentaje' => 10, 'auto_web' => 1, 'cupo' => 2], [['tipo' => 'combinacion', 'id' => D1]]);
+// La regla de carrito de un cupón, de la base de datos (el objeto cargado tras el reparto puede venir de la caché de PrestaShop, sin ella).
+function reglaDe(string $codigo): int
+{
+    return (int) Db::getInstance()->getValue("SELECT id_cart_rule FROM " . _DB_PREFIX_ . "kpy_coupon WHERE codigo = '" . pSQL($codigo) . "'");
+}
+igual('cuatro cupones de prueba, cada uno con su regla de carrito', [2, 2, 1, 1, true], [(int) $cA->formatos, (int) $cB->formatos, (int) $cC->formatos, (int) $cD->formatos, reglaDe('TEST-MC-A') > 0 && reglaDe('TEST-MC-B') > 0 && reglaDe('TEST-MC-C') > 0 && reglaDe('TEST-MC-D') > 0]);
 $pA = precio(A, A12);
 $pB = precio(B, B12);
 $pC = precio(C, C12);
@@ -437,7 +467,9 @@ igual('(en la base de datos, las mismas dos)', ['TEST-MC-A', 'TEST-MC-B'], regla
 $r = masUno($v, $tokA, A, A12);
 igual('con 2 × A el cupón A descuenta el doble y B sigue igual', ['TEST-MC-A' => round($pA * 2 * 0.1, 2), 'TEST-MC-B' => round($pB * 0.15, 2)], $r['vales']);
 $pc = paginaCesta($v);
-igual('la página de la cesta lista los dos vales y dibuja cada fila con su píldora de cupón', [2, ['cupon', 'cupon'], ['Cupón −10 %', 'Cupón −15 %']], [count($pc['vales']), array_column($pc['pildoras'], 'tipo'), array_column($pc['pildoras'], 'chip')]);
+$chipsCesta = array_column($pc['pildoras'], 'chip');
+sort($chipsCesta);
+igual('la página de la cesta lista los dos vales y dibuja cada fila con su píldora de cupón', [2, ['cupon', 'cupon'], ['Cupón −10 %', 'Cupón −15 %']], [count($pc['vales']), array_column($pc['pildoras'], 'tipo'), $chipsCesta]);
 igual('y los dos van como cupones en los datos para cesta.js', ['cupon', 'cupon'], array_values(array_map(static fn ($x) => $x['tipo'], (array) ($pc['datos']['vales'] ?? []))));
 foreach (['A' => A, 'B' => B] as $nombre => $id) {
     $html = http($v, ficha($id))['cuerpo'];
@@ -470,15 +502,22 @@ $pc = paginaCesta($v);
 igual('y al ver la cesta, su regla vuelve, con las otras dos', ['TEST-MC-A', 'TEST-MC-B', 'TEST-MC-C'], reglasEnBd($idCesta1));
 
 echo "\nE. La papelera de un vale y escribir el código en la cesta\n";
-$idReglaA = (int) $cA->id_cart_rule;
-http($v, $cestaRuta . (strpos($cestaRuta, '?') === false ? '?' : '&') . 'deleteDiscount=' . $idReglaA . '&token=' . $tokA);
+$idReglaA = reglaDe('TEST-MC-A');
+$tokVale = $r['token'] ?? '';
+echo '  (token del formulario de la ficha: ' . $tokA . ' · del enlace de la papelera: ' . $tokVale . ")
+";
+http($v, $cestaRuta . (strpos($cestaRuta, '?') === false ? '?' : '&') . 'deleteDiscount=' . $idReglaA . '&token=' . ($tokVale !== '' ? $tokVale : $tokA));
 igual('la papelera de A lo quita y deja B y C', ['TEST-MC-B', 'TEST-MC-C'], reglasEnBd($idCesta1));
 $r = masUno($v, $tokA, A, A12);
 igual('y tocar la cantidad de A no lo devuelve (la papelera lo quitó, en el servidor, sin JavaScript)', ['TEST-MC-B', 'TEST-MC-C'], array_keys($r['vales']));
 $html = http($v, ficha(A))['cuerpo'];
 igual('la ficha A lo sabe: sin poner', 'cupon-sin', bloque($html)['estado']);
-$r = cestaDe(http($v, $cestaRuta, ['ajax' => 1, 'addDiscount' => 1, 'discount_name' => 'test-mc-a', 'token' => $tokA])['cuerpo']);
+// El formulario «¿Tienes un cupón?» del tema manda `addDiscount` por ajax con `action=update`.
+$r = cestaDe(http($v, $cestaRuta, ['ajax' => 1, 'action' => 'update', 'addDiscount' => 1, 'discount_name' => 'test-mc-a', 'token' => $tokA])['cuerpo']);
 igual('escribir el código A en «¿Tienes un cupón?» lo vuelve a poner (con los otros dos)', ['TEST-MC-A', 'TEST-MC-B', 'TEST-MC-C'], array_keys($r['vales']));
+if (array_keys($r['vales']) !== ['TEST-MC-A', 'TEST-MC-B', 'TEST-MC-C']) {
+    echo '  (respuesta: ' . json_encode($r['errores'] ?? null, JSON_UNESCAPED_UNICODE) . ' ' . substr((string) ($r['error'] ?? ''), 0, 200) . ' · en la base de datos: ' . json_encode(reglasEnBd($idCesta1)) . ")\n";
+}
 $html = http($v, ficha(A))['cuerpo'];
 igual('y la ficha A vuelve a decir puesto', 'cupon', bloque($html)['estado']);
 
@@ -506,9 +545,14 @@ igual('C puesto pero sin nada suyo en la cesta: no entra; A sigue fuera; B sigue
 $ctx->cookie->kpy_cupon = '';
 $modulo->hookActionValidateOrderBefore(['cart' => $x]);
 igual('antes del pedido, sin cookie: puesto es puesto (B) y nada nuevo entra (A no vuelve)', ['TEST-MC-B'], array_keys(foto($x)['reglas']));
+// Y PrestaShop cierra el pago con `actionValidateOrder` (aquí sin pedido): desde la 3.3.0, hasta entonces la cesta
+// que se está pagando no se repasa.
+$modulo->hookActionValidateOrder([]);
 sincronizar($x);
 igual('en un repaso normal sin cookie (un visitante nuevo), lo «para todos» entra solo: A vuelve', ['TEST-MC-A', 'TEST-MC-B'], array_keys(foto($x)['reglas']));
-igual('productosConPromo (para «llévalo junto»): los dos productos', [A, B], KpcCarrito::productosConPromo($x, 1));
+$conPromo = KpcCarrito::productosConPromo($x, 1);
+sort($conPromo);
+igual('productosConPromo (para «llévalo junto»): los dos productos', [B, A], $conPromo);
 $ctx->cookie->kpy_cupon = '';
 
 echo "\nG. Un cupón con cupo convive con los demás\n";
@@ -576,9 +620,13 @@ $cupon = array_values(array_filter($pc['pildoras'], static fn ($p) => $p['tipo']
 $especial = array_values(array_filter($pc['pildoras'], static fn ($p) => $p['tipo'] === 'especial'))[0] ?? null;
 igual('la fila de A en la cesta: píldora de campaña, chip «Cupón Black −10 %», fondo negro y texto coral', [true, 'Cupón Black −10 %', 'background-color:#111111;color:#FF6A5C'], [$cupon['campana'] ?? null, $cupon['chip'] ?? null, $cupon['estilo'] ?? null]);
 igual('la fila de E: píldora de campaña «Black Friday −10 %», fondo negro y texto dorado', [true, 'Black Friday −10 %', 'background-color:#111111;color:#F2C965'], [$especial['campana'] ?? null, $especial['chip'] ?? null, $especial['estilo'] ?? null]);
-igual('el vale del resumen se llama como la campaña', true, count(array_filter($pc['vales'], static fn ($n) => strpos($n, 'Cupón Black −10 % · TEST-MC-A') === 0)) === 1);
+// El nombre de campaña del vale lo pone cesta.js con los datos del bloque (PrestaShop lista el nombre de la regla).
+$textosVales = array_values(array_map(static fn ($x) => (string) ($x['texto'] ?? ''), (array) ($pc['datos']['vales'] ?? [])));
+igual('el vale del resumen se llama como la campaña (en los datos para cesta.js)', ['Cupón Black −10 % · TEST-MC-A'], $textosVales);
 $r = http($w, $modalRuta . (strpos($modalRuta, '?') === false ? '?' : '&') . 'action=add-to-cart&id_product=' . A . '&id_product_attribute=' . A12 . '&id_customization=0');
-igual('la ventana «Añadido» lleva la píldora de campaña', [200, true], [$r['codigo'], strpos($r['cuerpo'], 'kpc-lr--campana') !== false && strpos($r['cuerpo'], 'Cupón Black −10 %') !== false]);
+// La ventana llega dentro de un JSON (`modal`), con los acentos escapados: se decodifica antes de mirar.
+$ventana = (string) (json_decode($r['cuerpo'], true)['modal'] ?? '');
+igual('la ventana «Añadido» lleva la píldora de campaña', [200, true, true], [$r['codigo'], strpos($ventana, 'kpc-lr--campana') !== false, strpos($ventana, 'Cupón Black −10 %') !== false]);
 // El hook de consulta con `pct`: un Special Price que no es promoción de la landing (cargado por SQL) se nombra igual.
 $r = Hook::exec('actionKpyCouponsCampana', ['id_product' => C, 'id_product_attribute' => 0, 'tipos' => ['special_price'], 'pct' => ['special_price' => 12.0]], null, true)['kpypromolanding'] ?? null;
 igual('actionKpyCouponsCampana con pct, en un producto sin promoción de precio de la landing: «Black Friday −12 %»', 'Black Friday −12 %', $r['tipos']['special_price']['label'] ?? null);

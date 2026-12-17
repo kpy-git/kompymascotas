@@ -334,10 +334,19 @@ class KpcElegibles
      * social), la visita tiene que venir de uno de ellos. Lo que no se ve tampoco se anuncia: ni
      * etiqueta en los listados, ni Doofinder, ni landing. Google Merchant va aparte (`en_merchant`).
      *
+     * Un precio VIP de marca (3.3.0, `grupo`) solo lo ven los clientes de su grupo con la sesión iniciada, y
+     * solo en la ficha de sus productos (`KpcFlags`: nunca en listados ni en Doofinder; la landing lo deja
+     * fuera porque no es público).
+     *
      * @param string $canal el de la visita (`Kpycoupons::canalDeLaVisita()`); vacío = navega normal, o robot
+     * @param int[] $grupos los grupos del cliente con la sesión iniciada (`Kpycoupons::gruposDeLaVisita()`);
+     *                      vacío = sin sesión, invitado o robot
      */
-    public static function seVe(array $cupon, string $canal): bool
+    public static function seVe(array $cupon, string $canal, array $grupos = []): bool
     {
+        if (self::esVip($cupon)) {
+            return in_array((int) $cupon['grupo'], array_map('intval', $grupos), true);
+        }
         if (!empty($cupon['auto_web'])) {
             return true;
         }
@@ -413,9 +422,27 @@ class KpcElegibles
         return ($cupon['tipo'] ?? 'cupon') === 'segunda_unidad' ? $pct / 2 : $pct;
     }
 
-    /** Orden de mando entre promociones: la que más descuenta de verdad; a igualdad, la más antigua. */
+    /**
+     * ¿Es un precio VIP de marca? (3.3.0) Un cupón con grupo de clientes: no compite en el reparto (se
+     * queda con todos sus artículos y no se los quita a nadie) y en la cesta gana a los cupones que
+     * comparten artículos con él.
+     */
+    public static function esVip(array $cupon): bool
+    {
+        return (int) ($cupon['grupo'] ?? 0) > 0 && ($cupon['tipo'] ?? 'cupon') === 'cupon';
+    }
+
+    /**
+     * Orden de mando entre promociones: el precio VIP de marca primero (para quien lo ve, gana siempre:
+     * en la ficha, en la etiqueta y en la cesta); luego, la que más descuenta de verdad; a igualdad, la
+     * más antigua.
+     */
     public static function manda(array $a, array $b): int
     {
+        $orden = (int) self::esVip($b) <=> (int) self::esVip($a);
+        if ($orden !== 0) {
+            return $orden;
+        }
         $orden = self::efectivo($b) <=> self::efectivo($a);
 
         return $orden !== 0 ? $orden : ((int) $a['id_kpy_coupon'] <=> (int) $b['id_kpy_coupon']);

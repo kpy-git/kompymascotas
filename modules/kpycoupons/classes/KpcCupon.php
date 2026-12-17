@@ -94,6 +94,16 @@ class KpcCupon extends ObjectModel
     public $etiqueta = '';
     /** 1 = las unidades van en la lista, artículo a artículo (`kpy_coupon_scope.unidades`). */
     public $cupo_lista = 0;
+    /**
+     * 3.3.0. El grupo de clientes de un **precio VIP de marca** (0 = un cupón para cualquiera): solo para
+     * los clientes de ese grupo con la sesión iniciada, ya puesto, privado y sin competir en el reparto
+     * (ver `KpcElegibles::esVip`).
+     */
+    public $grupo = 0;
+    /** 3.3.0. Cuántas veces puede usarlo cada cliente (0 = sin límite: la regla lleva 100, como antes). */
+    public $usos_cliente = 0;
+    /** 3.3.0. 1 = solo para la primera compra de la marca (ver `KpcCliente::yaCompro`). */
+    public $primera_compra = 0;
 
     /** @var array<int, array> caché de `enVigor()` por tienda */
     private static array $enVigor = [];
@@ -143,6 +153,9 @@ class KpcCupon extends ObjectModel
             'cupo_ficha' => ['type' => self::TYPE_BOOL, 'validate' => 'isBool'],
             'etiqueta' => ['type' => self::TYPE_STRING, 'validate' => 'isCleanHtml', 'size' => 16],
             'cupo_lista' => ['type' => self::TYPE_BOOL, 'validate' => 'isBool'],
+            'grupo' => ['type' => self::TYPE_INT, 'validate' => 'isUnsignedInt'],
+            'usos_cliente' => ['type' => self::TYPE_INT, 'validate' => 'isUnsignedInt'],
+            'primera_compra' => ['type' => self::TYPE_BOOL, 'validate' => 'isBool'],
         ],
     ];
 
@@ -294,15 +307,18 @@ class KpcCupon extends ObjectModel
         if ($this->id_cart_rule && !Validate::isLoadedObject($regla)) {
             $regla = new CartRule(); // Alguien la borró a mano: se hace otra.
         }
-        // El nombre viaja a `cart_rule_lang`, que en esta tienda no aguanta el menos tipográfico.
-        $nombre = str_replace(['−', '–', '—'], '-', (string) ($this->nombre ?: $this->codigo));
-        $regla->name = [$idioma => mb_substr($nombre, 0, 254)];
+        $regla->name = [$idioma => self::nombreDeRegla((string) $this->nombre, (string) $this->codigo)];
         $regla->code = $this->codigo;
         // Sin fecha (o con la «0000-00-00» que deja la base de datos): desde ya y sin fin a la vista.
         $regla->date_from = self::fechaValida($this->fecha_desde) ?? date('Y-m-d H:i:00');
         $regla->date_to = self::fechaValida($this->fecha_hasta) ?? date('Y-m-d H:i:s', strtotime('+2 years'));
         $regla->quantity = 1000000;
-        $regla->quantity_per_user = 100;
+        // Los usos por cliente del panel (3.3.0). Hasta la 3.2.0 se escribía siempre 100 y pisaba lo puesto
+        // a mano en Catálogo → Descuentos en cada reparto. Sin límite sigue siendo 100, como entonces.
+        $regla->quantity_per_user = (int) $this->usos_cliente > 0 ? (int) $this->usos_cliente : 100;
+        // El precio VIP de marca, solo para su grupo (PrestaShop lo comprueba en la cesta y al pagar: tecleado
+        // sin sesión o desde fuera del grupo, no vale). Los demás, sin restricción.
+        $regla->group_restriction = (int) $this->grupo > 0 ? 1 : 0;
         $regla->reduction_percent = (float) $this->porcentaje;
         $regla->reduction_product = -2;
         $regla->product_restriction = 1;
@@ -316,9 +332,38 @@ class KpcCupon extends ObjectModel
         if ((int) $this->id_cart_rule !== (int) $regla->id) {
             $this->id_cart_rule = (int) $regla->id;
             Db::getInstance()->update('kpy_coupon', ['id_cart_rule' => (int) $regla->id], 'id_kpy_coupon = ' . (int) $this->id);
+            // 3.3.0: PrestaShop guarda en memoria la promoción tal como la cargó (`new KpcCupon($id)`), aún sin su
+            // regla: otro reparto en el mismo proceso (la consola, una tarea) haría una segunda regla con el mismo
+            // código, y al teclearlo PrestaShop da con la primera, que ya no es de nadie.
+            Cache::clean('objectmodel_KpcCupon_' . (int) $this->id . '_*');
         }
 
         $this->restringirRegla((int) $regla->id, $claves, $productos);
+        $this->restringirGrupo((int) $regla->id);
+    }
+
+    /**
+     * El grupo de la regla de un precio VIP (3.3.0), en `cart_rule_group`, la tabla en la que lo mira
+     * PrestaShop. Como `restringirRegla`, sobre la regla de esta promoción y solo sobre ella. Sin grupo,
+     * sin filas (y `group_restriction` = 0).
+     */
+    private function restringirGrupo(int $idRegla): void
+    {
+        $db = Db::getInstance();
+        $db->delete('cart_rule_group', 'id_cart_rule = ' . $idRegla);
+        if ((int) $this->grupo > 0) {
+            $db->insert('cart_rule_group', ['id_cart_rule' => $idRegla, 'id_group' => (int) $this->grupo]);
+        }
+    }
+
+    /**
+     * El nombre de la regla de carrito: el de la promoción (o su código). Viaja a `cart_rule_lang`, que en
+     * esta tienda no aguanta el menos tipográfico, así que lleva «-». Es lo que sale en el pedido, la
+     * factura y los emails; la cesta de un precio VIP enseña lo mismo (`KpcResumen`).
+     */
+    public static function nombreDeRegla(string $nombre, string $codigo): string
+    {
+        return mb_substr(str_replace(['−', '–', '—'], '-', trim($nombre) !== '' ? $nombre : $codigo), 0, 254);
     }
 
     /** Una fecha de verdad, o null si está vacía o es la «0000-00-00» de la base de datos. */

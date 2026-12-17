@@ -80,6 +80,12 @@
 
     /* ---------- Tipo (cupón, 2ª unidad, Special Price) y modo del Special Price ---------- */
     function tipo() { return valor('tipo'); }
+    // 3.3.0: el precio VIP de marca es un cupón para un grupo de clientes.
+    function esVip() { return tipo() === 'cupon' && valor('para') === 'grupo'; }
+    function nombreGrupo() {
+      var s = campo('grupo');
+      return s && s.value && s.value !== '0' && s.options ? s.options[s.selectedIndex].text : '';
+    }
     // El modo solo cuenta en un Special Price; en lo demás es siempre «el mismo %».
     function modo() { return tipo() === 'special_price' ? (valor('modo_precio') || 'pct') : 'pct'; }
     function placeholderLista() {
@@ -657,6 +663,8 @@
           ? (mismoCampo && mismoCampo.value ? (mismoTexto || mismoCampo.value) : 'FALTA EL ARTÍCULO')
           : 'el pequeño de su ficha')
           + (valor('regalo_por') === 'pedido' ? ' · uno por pedido' : ' · uno por unidad'));
+      } else if (esVip()) {
+        partes.push('Precio VIP −' + p + ' % · ' + (nombreGrupo() || 'FALTA EL GRUPO'));
       } else {
         partes.push(t === 'segunda_unidad' ? '2ª unidad al ' + p + ' %' : 'Cupón −' + p + ' %' + (codigo && codigo.value ? ' · ' + codigo.value : ' · sin código'));
       }
@@ -687,17 +695,19 @@
       var h = fechaCorta(valor('fecha_hasta'));
       partes.push((d ? 'del ' + d : 'desde ya') + (h ? ' al ' + h : (t === 'special_price' ? ', FALTA LA FECHA DE FIN' : ', sin fin')));
       // El cupo: lo que cuenta cada tipo (ver KpcCupo::UNIDAD).
-      var cupo = parseInt(valor('cupo'), 10) || 0;
+      var cupo = esVip() ? 0 : (parseInt(valor('cupo'), 10) || 0);
       if (cupo > 0) {
         partes.push('cupo de ' + cupo + ' ' + ({ regalo: 'regalos', segunda_unidad: 'uds. rebajadas', cupon: 'uds. con cupón' }[t] || 'uds.'));
       }
       var cupoLista = document.querySelector('input[name="cupo_lista"]');
-      if (cupoLista && cupoLista.checked && t !== 'regalo') {
+      if (cupoLista && cupoLista.checked && t !== 'regalo' && !esVip()) {
         partes.push('unidades por artículo, de la lista');
       }
       var fuera = (valor('excluir') || '').split(/\n/).filter(function (l) { return l.trim(); }).length;
       if (fuera) { partes.push('menos ' + fuera); }
-      if (t === 'cupon') {
+      if (esVip()) {
+        partes.push('ya puesto para su grupo, con la sesión iniciada · privado · nunca con Special Price');
+      } else if (t === 'cupon') {
         var entra = valor('entra');
         var verCanal = valor('ver') === 'canal';
         var vc = verCanal ? $$('input[name="ver_canales[]"]:checked').map(function (x) { return x.parentNode.textContent.trim().split(' ')[0]; }) : [];
@@ -712,6 +722,11 @@
         if (verCanal) { partes.push('solo la ve quien llega de ' + (vc.join(', ') || '…')); }
         else if (valor('ver') === 'nadie') { partes.push(entra === 'todos' ? 'se ve en toda la tienda (lo manda «a todo el mundo»)' : 'sin enseñar'); }
       } else if (t === 'segunda_unidad' && valor('ver') === 'nadie') { partes.push('sin enseñar'); }
+      if (t === 'cupon') {
+        var usos = parseInt(valor('usos_cliente'), 10) || 0;
+        if (usos > 0) { partes.push(usos === 1 ? '1 uso por cliente' : usos + ' usos por cliente'); }
+        if (!esVip() && valor('primera_compra')) { partes.push('solo primera compra de la marca'); }
+      }
       if (!valor('activo')) { partes.push('APAGADA'); }
       e.textContent = partes.join(' · ');
     }

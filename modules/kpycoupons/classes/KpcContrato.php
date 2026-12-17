@@ -71,6 +71,11 @@ class KpcContrato
             'en_ficha' => (int) ($c['en_ficha'] ?? 1) === 1,
             // 3.1.0: desde qué canales se ve («shopping,email»); vacío = en toda la tienda, si en_ficha.
             'ver_canal' => (string) ($c['ver_canal'] ?? ''),
+            // 3.3.0: el precio VIP de marca (grupo de clientes; 0 = para cualquiera), los usos por cliente (0 = sin
+            // límite) y «solo para la primera compra de la marca». Un VIP es privado: `en_ficha` = 0 y sin `auto_web`.
+            'grupo' => (int) ($c['grupo'] ?? 0),
+            'usos_cliente' => (int) ($c['usos_cliente'] ?? 0),
+            'primera_compra' => (int) ($c['primera_compra'] ?? 0) === 1,
             'cupo' => (int) ($c['cupo'] ?? 0),
             'cupo_lista' => (int) ($c['cupo_lista'] ?? 0) === 1,
             'cupo_agotado' => KpcCupon::fechaValida($c['cupo_agotado'] ?? null),

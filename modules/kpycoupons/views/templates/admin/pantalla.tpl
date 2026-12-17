@@ -276,7 +276,7 @@
               <input type="checkbox" name="sin_outlet" value="1" {if $v.sin_outlet}checked{/if}>
               <span><strong>Fuera los formatos OUTLET</strong> — ya van rebajados.</span>
             </label>
-            <label class="kpc-check" data-kpc-solo="cupon segunda_unidad">
+            <label class="kpc-check" data-kpc-solo="cupon segunda_unidad" data-kpc-no-vip>
               <input type="checkbox" name="excluir_especial" value="1" {if $v.excluir_especial}checked{/if}>
               <span><strong>Respetar el Special Price</strong> — lo que ya tiene Special Price se queda sin esta promo.</span>
             </label>
@@ -322,7 +322,7 @@
         </div>
 
         {* El cupo: por cantidad, además de por tiempo (2.3.0). Un bloque aparte: el número a la izquierda, qué cuenta a su lado, y debajo sus dos opciones y cómo va. *}
-        <div class="kpc-bloque kpc-cupo">
+        <div class="kpc-bloque kpc-cupo" data-kpc-no-vip>
           <label class="kpc-bloque__titulo" for="kpc-cupo">Cupo de unidades <span class="kpc-opcional">(opcional: además de las fechas, un tope de unidades)</span></label>
           <div class="kpc-cupo__entrada">
             <div class="input-group kpc-cupo__numero">
@@ -369,7 +369,28 @@
         <h3 class="kpc-paso__titulo"><span class="kpc-num">4</span> Cómo llega al cliente</h3>
         <p class="kpc-ayuda" data-kpc-solo="special_price">Se ve solo: precio rebajado en la ficha y en los listados, el «Precio habitual» tachado, «hasta el…» y la etiqueta «Special Price», sola: ni el % ni ninguna otra. Al terminar, todo vuelve a como estaba. Nada que pulsar.</p>
         <p class="kpc-ayuda" data-kpc-solo="regalo">Nada que pulsar: en la ficha sale la tarjeta «12 kg + 3 kg gratis» (o «12 kg + Regalo») al lado de la de siempre, con el precio habitual y el €/kg de los dos sacos. Al elegirla y añadir, el regalo entra a 0 € en su propia línea («1 Gift»). Con un accesorio, unas latas o un snack, debajo del precio sale «Te llevas de regalo…» con su foto. En los listados, la etiqueta «+ 3 kg gratis» (o «+ regalo»); en la cesta, el vale «Regalo: 1 × …», con papelera para volver a la tarjeta de siempre. Si el regalo se agota, entra el de reserva; si no hay, la tarjeta de regalo no sale y la cesta avisa.</p>
-        <div data-kpc-solo="cupon segunda_unidad">
+        {* 3.3.0: el precio VIP de marca. Privado y ya puesto para los clientes de un grupo (los mete en el grupo otro proceso). *}
+        <div data-kpc-solo="cupon">
+          <p class="kpc-pregunta">{l s='¿Para quién es?' d='Modules.Kpycoupons.Admin'}</p>
+          <div class="kpc-radios">
+            <label class="kpc-check"><input type="radio" name="para" value="todos" {if $v.para !== 'grupo'}checked{/if}>
+              <span><strong>{l s='Para cualquier cliente' d='Modules.Kpycoupons.Admin'}</strong> — {l s='un cupón de los de siempre.' d='Modules.Kpycoupons.Admin'}</span></label>
+            <label class="kpc-check"><input type="radio" name="para" value="grupo" {if $v.para === 'grupo'}checked{/if}>
+              <span><strong>{l s='Precio VIP: solo para un grupo de clientes' d='Modules.Kpycoupons.Admin'}</strong> — {l s='el de los clientes de una marca, a partir de su segunda compra.' d='Modules.Kpycoupons.Admin'}</span></label>
+          </div>
+          <div class="kpc-vip" data-kpc-si-vip>
+            <label for="kpc-grupo">{l s='Grupo de clientes' d='Modules.Kpycoupons.Admin'}</label>
+            <select class="form-control" id="kpc-grupo" name="grupo">
+              <option value="0">{l s='— Elige el grupo —' d='Modules.Kpycoupons.Admin'}</option>
+              {foreach $kpc.grupos as $idGrupo => $nombreGrupo}
+                <option value="{$idGrupo|intval}" {if $v.grupo == $idGrupo}selected{/if}>{$nombreGrupo|escape:'html':'UTF-8'}</option>
+              {/foreach}
+            </select>
+            <p class="kpc-ayuda">{l s='Va ya puesto en la cesta de los clientes de ese grupo que tienen la sesión iniciada, en todas sus compras y sin papelera. Es privado: no sale en la ficha de nadie más, ni en los listados, la landing de promociones o Google, y escrito en la cesta no le vale a nadie de fuera del grupo. Quien es del grupo ve en la ficha «Tu precio VIP», ya aplicado. En la cesta y en el pedido, la línea lleva el nombre del paso 1 (por ejemplo, «Cliente VIP Natural Greatness»). Gana a los cupones de la misma marca (el BIENVENIDO se cambia por este al iniciar sesión), no entra nunca en artículos con Special Price y se suma a los cupones de otras marcas. Meter a los clientes en el grupo no se hace aquí.' d='Modules.Kpycoupons.Admin'}</p>
+          </div>
+        </div>
+
+        <div data-kpc-solo="cupon segunda_unidad" data-kpc-no-vip>
           <p class="kpc-pregunta">¿Dónde se ve?</p>
           <div class="kpc-radios">
             <label class="kpc-check"><input type="radio" name="ver" value="todos" {if $v.ver === 'todos'}checked{/if}>
@@ -387,7 +408,7 @@
           <small class="kpc-nota" data-kpc-solo="cupon">De dónde llega se sabe por el enlace (<code>gclid</code>, <code>utm_source</code>…) y se recuerda 24 horas. Con «Solo quien llega de», un cupón «ya puesto a todo el mundo» (abajo) se guarda como «ya puesto si llega de» esos mismos canales, y «ya puesto si llega de» se queda con los canales que también lo ven: quien no lo ve no lo lleva puesto.</small>
         </div>
 
-        <div data-kpc-solo="cupon">
+        <div data-kpc-solo="cupon" data-kpc-no-vip>
           <p class="kpc-pregunta">¿Le llega ya puesto?</p>
           <div class="kpc-radios">
             <label class="kpc-check"><input type="radio" name="entra" value="no" {if $v.entra === 'no'}checked{/if}>
@@ -410,19 +431,36 @@
             <small class="kpc-nota">Vale en cualquier página: añade <code>?{$kpc.parametro|escape:'html':'UTF-8'}=CÓDIGO</code> (o <code>&amp;{$kpc.parametro|escape:'html':'UTF-8'}=CÓDIGO</code> si ya lleva «?»).</small>
           </div>
         </div>
+        {* 3.3.0: límites por cliente (se cuentan por su email, también los pedidos sin cuenta). *}
+        <div data-kpc-solo="cupon">
+          <p class="kpc-pregunta">{l s='Límites por cliente' d='Modules.Kpycoupons.Admin'} <small>{l s='(opcional)' d='Modules.Kpycoupons.Admin'}</small></p>
+          <div class="kpc-fila">
+            <div class="kpc-campo kpc-campo--pct">
+              <label for="kpc-usos">{l s='Usos por cliente' d='Modules.Kpycoupons.Admin'}</label>
+              <input type="number" class="form-control" id="kpc-usos" name="usos_cliente" min="0" max="99" step="1" value="{if $v.usos_cliente > 0}{$v.usos_cliente|intval}{/if}" placeholder="{l s='sin límite' d='Modules.Kpycoupons.Admin'}">
+            </div>
+          </div>
+          <small class="kpc-nota">{l s='Pedidos de un mismo cliente con esta promoción. Se cuentan por su email, también los que hizo sin cuenta; los pedidos con error de pago no cuentan. Vacío: sin límite. Un BIENVENIDO lleva 1.' d='Modules.Kpycoupons.Admin'}</small>
+          <label class="kpc-check" data-kpc-no-vip>
+            <input type="checkbox" name="primera_compra" value="1" {if $v.primera_compra}checked{/if}>
+            <span><strong>{l s='Solo para la primera compra de la marca' d='Modules.Kpycoupons.Admin'}</strong> — {l s='no entra a quien ya tiene un pedido de alguna de sus marcas (por su cuenta o por su email, también sin cuenta). Si llega sin sesión, se mira en el pago en cuanto escribe su email, y se le avisa antes de pagar.' d='Modules.Kpycoupons.Admin'}</span>
+          </label>
+        </div>
+
         <p class="kpc-ayuda" data-kpc-solo="segunda_unidad">La 2ª unidad no se pone ni se quita: entra sola en la cesta al llevar dos del mismo formato, y la cesta avisa «Añade 1 ud. más de… y te ahorras…».</p>
       </section>
 
       {* 5 · Google y precios *}
       <section class="kpc-paso">
         <h3 class="kpc-paso__titulo"><span class="kpc-num">5</span> Google y precios</h3>
-        <label class="kpc-check" data-kpc-solo="cupon segunda_unidad regalo">
+        <p class="kpc-ayuda" data-kpc-solo="cupon" data-kpc-si-vip>{l s='Un precio VIP no va a Google: es privado.' d='Modules.Kpycoupons.Admin'}</p>
+        <label class="kpc-check" data-kpc-solo="cupon segunda_unidad regalo" data-kpc-no-vip>
           <input type="checkbox" name="en_merchant" value="1" {if $v.en_merchant}checked{/if}>
           <span><strong>Anunciar en Google Shopping</strong> — sale en el fichero de promociones de Merchant. Apágalo en un cupón solo para email.</span>
         </label>
         <p class="kpc-ayuda" data-kpc-solo="special_price">A Google va solo, como <strong>precio de oferta</strong> (precio tachado y «OFERTA»), en el fichero «precio-oferta». Nunca como promoción: Google lo rechazaría.</p>
         <p class="kpc-nota" data-kpc-solo="regalo">A Google va como promoción de «regalo» (free gift), con lo que se regala en la descripción.</p>
-        <div class="kpc-fila">
+        <div class="kpc-fila" data-kpc-no-vip>
           <div class="kpc-campo kpc-campo--ancho" data-kpc-solo="cupon segunda_unidad regalo">
             <label for="kpc-titulo">Título en Google <span class="kpc-opcional">(opcional)</span></label>
             <input type="text" class="form-control" id="kpc-titulo" name="merchant_titulo" value="{$v.merchant_titulo|escape:'html':'UTF-8'}" maxlength="60" placeholder="Se pone solo: «10 % de descuento en Boske con el codigo BOSKE10»">

@@ -133,6 +133,8 @@ class KpcPantalla
             'de_fuera' => $deFuera,
             'merchant' => $this->merchant(),
             'caracteristicas' => $this->caracteristicas(),
+            // 3.3.0: los grupos de clientes para el precio VIP de marca.
+            'grupos' => $this->grupos(),
             'datos' => json_encode([
                 'marcas' => $this->marcas(),
                 'detalle' => $this->detalleMarcas(),
@@ -441,6 +443,24 @@ class KpcPantalla
         $cupon->lista = $v['lista'];
         $cupon->lista_tipo = $v['lista_tipo'];
         $cupon->excluir = $v['excluir'];
+        // 3.3.0: el precio VIP de marca (un cupón para los clientes de un grupo) es privado, ya puesto para
+        // ellos y nunca sobre un Special Price: ni se enseña en la tienda (salvo a ellos, en su ficha), ni
+        // entra solo por canal, ni va a Google, ni lleva cupo. Y los límites por cliente, solo en un cupón.
+        $esVip = $v['tipo'] === 'cupon' && $v['para'] === 'grupo' && (int) $v['grupo'] > 0;
+        $cupon->grupo = $esVip ? (int) $v['grupo'] : 0;
+        $cupon->usos_cliente = $v['tipo'] === 'cupon' ? (int) $v['usos_cliente'] : 0;
+        $cupon->primera_compra = $v['tipo'] === 'cupon' && !$esVip ? (int) $v['primera_compra'] : 0;
+        if ($esVip) {
+            $cupon->auto_web = 0;
+            $cupon->auto_canal = '';
+            $cupon->ver_canal = '';
+            $cupon->en_ficha = 0;
+            $cupon->en_merchant = 0;
+            $cupon->merchant_id = '';
+            $cupon->excluir_especial = 1;
+            $cupon->cupo = 0;
+            $cupon->cupo_lista = 0;
+        }
         $cupon->id_shop = $this->idTienda;
         if (!($cupon->id ? $cupon->update() : $cupon->add())) {
             throw new RuntimeException($this->t('la base de datos no ha aceptado la promoción'));
@@ -572,6 +592,16 @@ class KpcPantalla
             $entra = 'no';
             $canales = [];
         }
+        // 3.3.0: el precio VIP de marca (solo cupón): para los clientes de un grupo. Privado y ya puesto: el
+        // formulario enseña lo que se va a guardar (`guardar()` aplica la misma regla).
+        $grupo = $tipo === 'cupon' && Tools::getValue('para') === 'grupo' ? max(0, (int) Tools::getValue('grupo')) : 0;
+        $vip = $tipo === 'cupon' && Tools::getValue('para') === 'grupo';
+        if ($vip) {
+            $ver = 'nadie';
+            $verCanales = [];
+            $entra = 'no';
+            $canales = [];
+        }
         $esRegalo = $tipo === 'regalo';
         $regaloPacks = (int) ($esRegalo && (bool) Tools::getValue('regalo_packs'));
 
@@ -584,9 +614,10 @@ class KpcPantalla
             'regalo_modo' => in_array(Tools::getValue('regalo_modo'), KpcRegalo::MODOS, true) ? (string) Tools::getValue('regalo_modo') : 'pequeno',
             'regalo_por' => in_array(Tools::getValue('regalo_por'), KpcRegalo::POR, true) ? (string) Tools::getValue('regalo_por') : 'unidad',
             // El cupo vale para todos los tipos (en un regalo era el «tope» hasta la 2.3.0).
-            'cupo' => max(0, (int) Tools::getValue('cupo', Tools::getValue('regalo_tope'))),
-            'cupo_ficha' => (int) (bool) Tools::getValue('cupo_ficha'),
-            'cupo_lista' => $tipo !== 'regalo' && Tools::getValue('cupo_lista') ? 1 : 0,
+            // Un precio VIP no lleva cupo (3.3.0): su bloque no se ve en el formulario.
+            'cupo' => $vip ? 0 : max(0, (int) Tools::getValue('cupo', Tools::getValue('regalo_tope'))),
+            'cupo_ficha' => (int) (!$vip && (bool) Tools::getValue('cupo_ficha')),
+            'cupo_lista' => !$vip && $tipo !== 'regalo' && Tools::getValue('cupo_lista') ? 1 : 0,
             'etiqueta' => $tipo === 'special_price' && array_key_exists((string) Tools::getValue('etiqueta'), KpcCupo::ETIQUETAS) ? (string) Tools::getValue('etiqueta') : '',
             'cupo_estado' => null,
             'regalo_packs' => $regaloPacks,
@@ -612,7 +643,7 @@ class KpcPantalla
             'packs' => $porMarca && $tipo !== 'segunda_unidad' && !$esRegalo && Tools::getValue('incluir_packs')
                 ? array_values(array_unique(array_filter(array_map([self::class, 'nivel'], (array) Tools::getValue('packs')), static fn ($n) => $n !== '' && $n !== '1' && substr($n, -1) !== '+')))
                 : [],
-            'excluir_especial' => (int) (bool) Tools::getValue('excluir_especial'),
+            'excluir_especial' => (int) ($vip || (bool) Tools::getValue('excluir_especial')),
             'sin_outlet' => (int) (bool) Tools::getValue('sin_outlet'),
             'fecha_desde' => $this->fechaLimpia(Tools::getValue('fecha_desde')),
             'hora_desde' => $this->horaLimpia(Tools::getValue('hora_desde')),
@@ -631,6 +662,11 @@ class KpcPantalla
             'bloquear_priceshape' => (int) (bool) Tools::getValue('bloquear_priceshape'),
             'id_cart_rule' => 0,
             'leido_fichero' => $leidoDelFichero,
+            // 3.3.0: para quién (cualquiera o un grupo: el precio VIP de marca) y los límites por cliente.
+            'para' => $vip ? 'grupo' : 'todos',
+            'grupo' => $grupo,
+            'usos_cliente' => $tipo === 'cupon' ? max(0, (int) Tools::getValue('usos_cliente')) : 0,
+            'primera_compra' => (int) ($tipo === 'cupon' && !$vip && (bool) Tools::getValue('primera_compra')),
         ];
     }
 
@@ -710,6 +746,10 @@ class KpcPantalla
             'bloquear_priceshape' => $existe ? (int) $cupon->bloquear_priceshape : 0,
             'id_cart_rule' => $existe && !$duplicar ? (int) $cupon->id_cart_rule : 0,
             'leido_fichero' => null,
+            'para' => $existe && (int) $cupon->grupo > 0 ? 'grupo' : 'todos',
+            'grupo' => $existe ? (int) $cupon->grupo : 0,
+            'usos_cliente' => $existe ? (int) $cupon->usos_cliente : 0,
+            'primera_compra' => $existe ? (int) $cupon->primera_compra : 0,
         ];
         foreach (['fecha_desde', 'fecha_hasta'] as $campo) {
             if (strpos($v[$campo], '0000') === 0) {
@@ -767,6 +807,13 @@ class KpcPantalla
         }
         if ($v['tipo'] === 'cupon' && $v['ver'] === 'canal' && $v['ver_canales'] === []) {
             $errores[] = $this->t('Marca desde dónde se ve el cupón: Google, email o redes.');
+        }
+        // 3.3.0: el precio VIP de marca necesita su grupo (uno de clientes con cuenta). Sin cupo: lo quita el formulario.
+        if ($v['tipo'] === 'cupon' && $v['para'] === 'grupo' && !isset($this->grupos()[(int) $v['grupo']])) {
+            $errores[] = $this->t('Elige el grupo de clientes del precio VIP (el de la marca, p. ej. «VIP Natural Greatness»).');
+        }
+        if ($v['tipo'] === 'cupon' && (int) $v['usos_cliente'] > 99) {
+            $errores[] = $this->t('Usos por cliente: como mucho 99. Vacío = sin límite.');
         }
         if (!$alGuardar) {
             return $errores;
@@ -968,6 +1015,8 @@ class KpcPantalla
         $esta = [
             'id_kpy_coupon' => $v['id'] ?: PHP_INT_MAX,
             'tipo' => $v['tipo'],
+            // 3.3.0: un precio VIP de marca no compite con nadie en el reparto.
+            'grupo' => $v['tipo'] === 'cupon' && ($v['para'] ?? 'todos') === 'grupo' ? (int) ($v['grupo'] ?? 0) : 0,
             'modo_precio' => $v['modo_precio'],
             'porcentaje' => $v['porcentaje'],
             'fecha_desde' => $desde ?? ($esPrecio ? $ahora : null),
@@ -1017,7 +1066,7 @@ class KpcPantalla
             $itemsOtras = $this->itemsDe(array_values(array_diff(array_map('intval', array_column($guardados, 'id_kpy_coupon')), [(int) $v['id']])));
             foreach ($guardados as $c) {
                 $idOtra = (int) $c['id_kpy_coupon'];
-                if ($idOtra === (int) $v['id'] || !KpcReparto::enMarcha($c, $momento)) {
+                if ($idOtra === (int) $v['id'] || !KpcReparto::enMarcha($c, $momento) || KpcElegibles::esVip($c) || KpcElegibles::esVip($esta)) {
                     continue;
                 }
                 $comunes = array_intersect_key($articulos['entran'], $itemsOtras[$idOtra] ?? []);
@@ -1453,6 +1502,10 @@ class KpcPantalla
                 'en_ficha' => (int) $f['en_ficha'],
                 'ver' => array_values(array_filter(explode(',', (string) ($f['ver_canal'] ?? '')))),
                 'en_merchant' => (int) $f['en_merchant'],
+                // 3.3.0: el precio VIP de marca (con el nombre de su grupo) y los límites por cliente.
+                'grupo' => (int) ($f['grupo'] ?? 0) > 0 ? ($this->grupos()[(int) $f['grupo']] ?? ('#' . (int) $f['grupo'])) : '',
+                'usos_cliente' => (int) ($f['usos_cliente'] ?? 0),
+                'primera_compra' => (int) ($f['primera_compra'] ?? 0),
                 // Cómo se llama un Special Price («Liquidación») y, con cupo, cómo va.
                 'etiqueta' => $this->t(KpcCupo::nombreEtiqueta((string) ($f['etiqueta'] ?? ''))),
                 'etiqueta_clase' => KpcCupo::claseEtiqueta((string) ($f['etiqueta'] ?? '')),
@@ -1816,6 +1869,29 @@ class KpcPantalla
         $sin = $sin !== '' ? $sin : $nombre;
 
         return mb_strtoupper(mb_substr($sin, 0, 1)) . mb_substr($sin, 1);
+    }
+
+    /**
+     * 3.3.0: los grupos de clientes que pueden llevar un precio VIP de marca: todos menos «Visitante» e
+     * «Invitado» (nadie de esos tiene la sesión iniciada con cuenta). Id => nombre.
+     *
+     * @return array<int, string>
+     */
+    private function grupos(): array
+    {
+        static $grupos = null;
+        if ($grupos !== null) {
+            return $grupos;
+        }
+        $fuera = [(int) Configuration::get('PS_UNIDENTIFIED_GROUP'), (int) Configuration::get('PS_GUEST_GROUP')];
+        $grupos = [];
+        foreach (Group::getGroups((int) $this->contexto->language->id, $this->idTienda) ?: [] as $g) {
+            if (!in_array((int) $g['id_group'], $fuera, true)) {
+                $grupos[(int) $g['id_group']] = (string) $g['name'];
+            }
+        }
+
+        return $grupos;
     }
 
     /**

@@ -79,11 +79,12 @@
             }
             nombre.parentNode.insertBefore(icono, nombre);
           }
-          // La 2ª unidad y el Special Price de una línea con regalo no llevan papelera: entran solos.
+          // La 2ª unidad, el Special Price de una línea con regalo y el precio VIP de marca (3.3.0) no llevan
+          // papelera: entran solos.
           // El regalo sí: la papelera quita la versión con regalo (el artículo vuelve a su precio de
           // hoy y el regalo sale).
           var papelera = li.querySelector('[data-link-action="remove-voucher"]');
-          if (papelera && (tipo === 'segunda' || tipo === 'especial')) {
+          if (papelera && (tipo === 'segunda' || tipo === 'especial' || tipo === 'vip')) {
             papelera.parentNode.removeChild(papelera);
           } else if (papelera && tipo === 'regalo') {
             var pista = (d.textos && d.textos.quitar_regalo) || 'Quitar el regalo: el artículo vuelve a su precio de hoy';

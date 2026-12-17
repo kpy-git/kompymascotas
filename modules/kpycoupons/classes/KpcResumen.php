@@ -92,9 +92,14 @@ class KpcResumen
                 continue;
             }
 
+            // 3.3.0: el precio VIP de marca se llama como la promoción, igual que en el pedido, la factura y
+            // los emails (el nombre de su regla de carrito: «Cliente VIP Natural Greatness -5 %»). Sin papelera.
+            $esVip = KpcElegibles::esVip($datos);
             $vale = [
-                'tipo' => 'cupon',
-                'texto' => $t('Cupón %codigo% (−%pct% %)', ['%codigo%' => (string) $datos['codigo'], '%pct%' => $pct]),
+                'tipo' => $esVip ? 'vip' : 'cupon',
+                'texto' => $esVip
+                    ? KpcCupon::nombreDeRegla((string) ($datos['nombre'] ?? ''), (string) $datos['codigo'])
+                    : $t('Cupón %codigo% (−%pct% %)', ['%codigo%' => (string) $datos['codigo'], '%pct%' => $pct]),
                 'codigo' => (string) $datos['codigo'],
                 'id_kpy_coupon' => $id,
                 'pct' => (float) $datos['porcentaje'],
@@ -112,7 +117,14 @@ class KpcResumen
             }
         }
 
-        // 2 bis. Lo que no ha cabido en el cupo de una promoción, dicho: el cliente tiene que
+        // 2 bis (3.3.0). El cupón que este cliente no puede usar, dicho: llegó desde Google con el BIENVENIDO
+        //        y ya compró la marca, ya lo usó, o no se suma a su precio VIP. Sin esto, vería el anuncio con
+        //        un −5 % y una cesta sin él.
+        foreach ($modulo->avisosDeCliente($cart) as $texto) {
+            $lineas[] = ['clase' => 'tope', 'tipo' => 'cliente', 'n' => 0, 'texto' => $texto, 'importe' => ''];
+        }
+
+        // 2 ter. Lo que no ha cabido en el cupo de una promoción, dicho: el cliente tiene que
         //        entender por qué parte de su línea va a precio habitual o sin descuento.
         foreach (self::avisosDeCupo($cart, $idTienda, $t) as $texto) {
             $lineas[] = ['clase' => 'tope', 'tipo' => 'tope', 'n' => 0, 'texto' => $texto, 'importe' => ''];
