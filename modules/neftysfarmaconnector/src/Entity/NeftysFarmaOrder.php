@@ -40,7 +40,7 @@ class NeftysFarmaOrder
 	{
         $productSanitized = $this->sanitizeProduct($product);
 
-		$this->products[$productSanitized->getEan()] = isset($this->$productSanitized[$productSanitized->getEan()])
+		$this->products[$productSanitized->getEan()] = isset($this->products[$productSanitized->getEan()])
             ? $this->products[$productSanitized->getEan()] + $productSanitized->getQuantity()
             : $productSanitized->getQuantity();
 	}
