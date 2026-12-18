@@ -24,7 +24,7 @@ class ProductFinder
                         ->setEan(\Product::getEanBySku($productInPack['sku']))
                         ->setQuantity((int)$productOrder['product_quantity'] * (int)$productInPack['quantity']);
 
-                    $products[] = $product;
+                    $products[] = $this->sanitizeProduct($product);
                 }
 
                 continue;
@@ -35,10 +35,24 @@ class ProductFinder
                 ->setEan(\Product::getEanBySku($sku))
                 ->setQuantity((int)$productOrder['product_quantity']);
 
-            $products[] = $product;
+            $products[] = $this->sanitizeProduct($product);
         }
 
         return $products;
+    }
+
+    private function sanitizeProduct(NeftysProduct $product): NeftysProduct
+    {
+        if ($product->getSku() !== '7214-90684') {
+            return $product;
+        }
+
+        $sanitized = new NeftysProduct('7214-92895');
+        $sanitized
+            ->setEan('8437019628123')
+            ->setQuantity($product->getQuantity() * 5);
+
+        return $sanitized;
     }
 
     public function getMonoproductPacksByProduct(int $productId, int $productAttributeId): array
