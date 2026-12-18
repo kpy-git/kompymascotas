@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<module>
+    <name>kpyseo</name>
+    <displayName><![CDATA[Kompy &middot; SEO t&eacute;cnico]]></displayName>
+    <version><![CDATA[1.1.0]]></version>
+    <description><![CDATA[Sitemaps al d&iacute;a, can&oacute;nicas y metas de marcas, noindex de categor&iacute;as vac&iacute;as, JSON-LD completo, Open Graph, alt autom&aacute;tico, H1 de portada, IndexNow y redirecciones (b&uacute;squedas de marca, URL no amigables, lista propia).]]></description>
+    <author><![CDATA[Kompy]]></author>
+    <tab><![CDATA[seo]]></tab>
+    <is_configurable>1</is_configurable>
+    <need_instance>0</need_instance>
+</module>
