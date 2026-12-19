@@ -101,6 +101,9 @@ class NeftysFarmaConnector extends Module
                     37, // Sin stock en Neftys - Pendiente de reenviar
                     date('Y-m-d H:i:s')
                 );
+
+                $stockRepository->saveOutOfStock($product->getProductId(), $product->getProductAttributeId());
+
                 return;
             }
         }

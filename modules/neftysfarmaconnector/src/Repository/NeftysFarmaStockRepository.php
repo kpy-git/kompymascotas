@@ -104,4 +104,12 @@ class NeftysFarmaStockRepository
             WHERE id_product=$productId and id_product_attribute=$productAttributeId",
         ) ?: 0;
     }
+
+    public function saveOutOfStock(int $productId, int $productAttributeId): void
+    {
+        \Db::getInstance()->insert(NeftysFarmaConfig::NEFTYS_FARMA_OUT_OF_STOCK, [
+            'id_product' => $productId,
+            'id_product_attribute' => $productAttributeId,
+        ], false, true, \Db::INSERT_IGNORE);
+    }
 }

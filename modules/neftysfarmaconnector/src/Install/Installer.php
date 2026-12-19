@@ -90,6 +90,8 @@ class Installer
         $sqlLoader->setMetaData([
             'NEFTYS_ORDER_TABLE' => _DB_PREFIX_ . NeftysFarmaConfig::NEFTYS_FARMA_ORDERS_TABLE,
             'NEFTYS_STOCK_TABLE' => _DB_PREFIX_ . NeftysFarmaConfig::NEFTYS_FARMA_STOCK_TABLE,
+            'NEFTYS_EXCLUDE_PRODUCTS_TABLE' => _DB_PREFIX_ . NeftysFarmaConfig::NEFTYS_FARMA_EXCLUDE_PRODUCTS,
+            'NEFTYS_FARMA_OUT_OF_STOCK' => _DB_PREFIX_ . NeftysFarmaConfig::NEFTYS_FARMA_OUT_OF_STOCK,
             'ENGINE_TYPE' => _MYSQL_ENGINE_,
             'COLLATION' => (empty($databaseCollation) || !in_array($databaseCollation, $allowedCollations)) ? '' : 'COLLATE ' . $databaseCollation,
         ]);

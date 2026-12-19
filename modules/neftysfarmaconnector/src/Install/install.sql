@@ -23,3 +23,10 @@ CREATE TABLE IF NOT EXISTS `NEFTYS_EXCLUDE_PRODUCTS_TABLE` (
     `date_to` DATETIME DEFAULT NULL,
     PRIMARY KEY (`id_product`, `id_product_attribute`)
 )ENGINE=ENGINE_TYPE;
+
+CREATE TABLE IF NOT EXISTS `NEFTYS_FARMA_OUT_OF_STOCK` (
+   `id_product` int unsigned NOT NULL,
+   `id_product_attribute` int unsigned NOT NULL,
+   `date_add` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+   PRIMARY KEY (`id_product`, `id_product_attribute`)
+)ENGINE=ENGINE_TYPE;
