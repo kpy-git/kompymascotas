@@ -21,6 +21,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'neftysfarmaconnector:stock:sync', description: 'Sincroniza el stock con el fichero del FTP de Neftys')]
 class StockSynchronizerCommand extends Command
 {
+    use ContextInitializerTrait;
+
     public function __construct(
         private readonly NeftysFarmaStockSynchronizer  $stockSynchronizer,
         private readonly NeftysFarmaOrderRepository $neftysFarmaOrderRepository,
@@ -29,6 +31,11 @@ class StockSynchronizerCommand extends Command
     )
     {
         parent::__construct();
+    }
+
+    protected function initialize(InputInterface $input, OutputInterface $output): void
+    {
+        $this->initializeContext();
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
