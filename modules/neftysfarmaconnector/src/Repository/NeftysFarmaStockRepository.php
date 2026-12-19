@@ -112,4 +112,16 @@ class NeftysFarmaStockRepository
             'id_product_attribute' => $productAttributeId,
         ], false, true, \Db::INSERT_IGNORE);
     }
+
+    public function cleanStockOutProducts(): void
+    {
+        \Db::getInstance()->executeS(
+            "delete so
+            from " . _DB_PREFIX_ . "neftys_out_of_stock so
+            inner join " . _DB_PREFIX_ . "neftys_stock ns 
+                on ns.id_product=so.id_product
+                and so.id_product_attribute = ns.id_product_attribute
+                and  ns.stock > 0"
+        );
+    }
 }

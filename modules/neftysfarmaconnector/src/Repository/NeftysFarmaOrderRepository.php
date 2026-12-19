@@ -17,4 +17,11 @@ class NeftysFarmaOrderRepository
             \Db::ON_DUPLICATE_KEY
         );
     }
+
+    public function findOrdersPendingSyncWithStock(): array
+    {
+        return \Db::getInstance()->executeS(
+            "select id_order from " . _DB_PREFIX_ . "orders where current_state=37 order by invoice_date"
+        ) ?: [];
+    }
 }

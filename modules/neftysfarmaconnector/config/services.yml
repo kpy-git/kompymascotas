@@ -1,10 +1,30 @@
 services:
+  _defaults:
+    public: true
+
+  kpy.neftysfarmaconnector.product_finder:
+    class: PrestaShop\Module\NeftysFarmaConnector\Service\ProductFinder
+
+  kpy.neftysfarmaconnector.neftysfarma_stock_synchronizer:
+    class: PrestaShop\Module\NeftysFarmaConnector\Service\NeftysFarmaStockSynchronizer
+
+  kpy.neftysfarmaconnector.neftysfarma_order_repository:
+    class: PrestaShop\Module\NeftysFarmaConnector\Repository\NeftysFarmaOrderRepository
+
+  kpy.neftysfarmaconnector.neftysfarma_stock_repository:
+    class: PrestaShop\Module\NeftysFarmaConnector\Repository\NeftysFarmaStockRepository
+
   PrestaShop\Module\NeftysFarmaConnector\Command\ForceUpdateOrderCommand:
     tags:
       - {name: 'console.command'}
+      -
   PrestaShop\Module\NeftysFarmaConnector\Command\TestFtpCommand:
     tags:
       - { name: 'console.command' }
+      -
   PrestaShop\Module\NeftysFarmaConnector\Command\StockSynchronizerCommand:
+    arguments:
+      $stockSynchronizer: '@kpy.neftysfarmaconnector.neftysfarma_stock_synchronizer'
+      $neftysFarmaOrderRepository: '@kpy.neftysfarmaconnector.neftysfarma_order_repository'
     tags:
       - { name: 'console.command' }
