@@ -115,7 +115,7 @@ class NeftysFarmaStockRepository
 
     public function cleanStockOutProducts(): void
     {
-        \Db::getInstance()->executeS(
+        \Db::getInstance()->execute(
             "delete so
             from " . _DB_PREFIX_ . "neftys_out_of_stock so
             inner join " . _DB_PREFIX_ . "neftys_stock ns 
