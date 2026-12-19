@@ -26,5 +26,7 @@ services:
     arguments:
       $stockSynchronizer: '@kpy.neftysfarmaconnector.neftysfarma_stock_synchronizer'
       $neftysFarmaOrderRepository: '@kpy.neftysfarmaconnector.neftysfarma_order_repository'
+      $neftysFarmaStockRepository: '@kpy.neftysfarmaconnector.neftysfarma_stock_repository'
+      $productFinder: '@kpy.neftysfarmaconnector.product_finder'
     tags:
       - { name: 'console.command' }
