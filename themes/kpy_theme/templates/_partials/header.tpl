@@ -102,10 +102,6 @@
     </div>
   </div>
 
-  {*<div class="header-footer text-center">
-    Espacio para mensajes
-  </div>*}
-
   {capture name="nav_full_width"}{hook h='displayNavFullWidth'}{/capture}
   {if !empty($smarty.capture.nav_full_width)}
     <div class="{$headerNavFullWidth}">

@@ -36,6 +36,9 @@
 </header>
 
 <main id="wrapper" class="wrapper">
+    <div class="header-footer text-center" style="font-weight: bold; padding: .75rem 0;">
+        Del 21 al 28 de diciembre la atención telefónica no estará disponible, para cualquier consulta escríbenos un email a <a href="mailto:hola@kompymascotas.com}">hola@kompymascotas.com</a>. Sentimos las molestias.
+    </div>
       {hook h='displayWrapperTop'}
 
       {block name='breadcrumb'}
