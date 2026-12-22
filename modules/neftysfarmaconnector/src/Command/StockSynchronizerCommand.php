@@ -51,7 +51,7 @@ class StockSynchronizerCommand extends Command
             }
 
             $stockFile = $module->getLocalPath() . 'stock/stock.csv';
-
+            
             FTPManager::getNeftysFarmaConnection()->downloadStockFileAs($stockFile);
 
             $this->stockSynchronizer->stockSync($stockFile);
@@ -81,7 +81,7 @@ class StockSynchronizerCommand extends Command
                     }
 
                     $allProductsInStock = array_all($products, function (NeftysProduct $product): bool {
-                        return $product->getQuantity() >= $this->neftysFarmaStockRepository->getStockByProduct($product->getProductId(), $product->getProductAttributeId());
+                        return $product->getQuantity() <= $this->neftysFarmaStockRepository->getStockByProduct($product->getProductId(), $product->getProductAttributeId());
                     });
 
                     if (!$allProductsInStock) {
@@ -89,7 +89,7 @@ class StockSynchronizerCommand extends Command
                     }
 
                     $uploadOrderCommand->run(new ArrayInput([
-                        'order' => $pendingOrder,
+                        'order' => $pendingOrder['id_order'],
                     ]), $output);
                 }
 
